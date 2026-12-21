@@ -54,6 +54,7 @@ export interface MatchEngineState {
   matchName: string;
   maxOvers: number;
   lastSeq: number;
+  cycleStartSeq?: number;
   status: 'live' | 'completed';
   currentInnings: 1 | 2;
   innings1: InningsState;

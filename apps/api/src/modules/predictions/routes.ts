@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, sql } from 'drizzle-orm';
 import { CreatePredictionRequestSchema } from '@krikbuzz/shared';
 import type { MatchEngineState } from '@krikbuzz/cricket-engine';
 import { db } from '../../database/client.js';
@@ -58,6 +58,7 @@ export async function predictionRoutes(app: FastifyInstance): Promise<void> {
 
           if (innings === currentInnings && over === currentOver) {
             // Check if any delivery (even illegal) has already been bowled in this over
+            const cycleStartSeq = engine.cycleStartSeq ?? 0;
             const [existingBall] = await tx
               .select({ id: balls.id })
               .from(balls)
@@ -65,7 +66,8 @@ export async function predictionRoutes(app: FastifyInstance): Promise<void> {
                 and(
                   eq(balls.matchId, matchId),
                   eq(balls.innings, innings),
-                  eq(balls.overNumber, over)
+                  eq(balls.overNumber, over),
+                  gt(balls.seq, cycleStartSeq)
                 )
               )
               .limit(1);

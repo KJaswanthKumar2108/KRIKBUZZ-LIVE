@@ -97,6 +97,7 @@ export function createInitialMatchState(
     matchName: `${TEAM_A.name} vs ${TEAM_B.name} (Demo T20)`,
     maxOvers,
     lastSeq,
+    cycleStartSeq: lastSeq,
     status: 'live',
     currentInnings: 1,
     innings1,

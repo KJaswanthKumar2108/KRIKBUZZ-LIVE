@@ -1,5 +1,5 @@
 import pg from 'pg';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, gt, sql } from 'drizzle-orm';
 import { DEMO_MATCH_ID, type WsBallEvent, type WsLeaderboardEvent } from '@krikbuzz/shared';
 import {
   applyDelivery,
@@ -37,6 +37,8 @@ export async function commitDelivery(
     const activeBefore = getActiveInnings(engineState);
     const currentOverNumber = Math.floor(activeBefore.legalBalls / 6);
 
+    const cycleStartSeq = engineState.status === 'completed' ? engineState.lastSeq : (engineState.cycleStartSeq ?? 0);
+
     // Compute runs already scored in the current over for accurate over-total calculation
     const overRunsRows = await tx
       .select({ sum: sql<number>`coalesce(sum(${balls.totalRuns}), 0)::int` })
@@ -45,7 +47,8 @@ export async function commitDelivery(
         and(
           eq(balls.matchId, matchId),
           eq(balls.innings, activeBefore.innings),
-          eq(balls.overNumber, currentOverNumber)
+          eq(balls.overNumber, currentOverNumber),
+          gt(balls.seq, cycleStartSeq)
         )
       );
     const currentOverRunsSoFar = overRunsRows[0]?.sum ?? 0;

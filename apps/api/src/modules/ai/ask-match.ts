@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, sql } from 'drizzle-orm';
+import { and, eq, gt, gte, sql } from 'drizzle-orm';
 import type { AskMatchResponse } from '@krikbuzz/shared';
 import { formatOvers, getActiveInnings, type MatchEngineState } from '@krikbuzz/cricket-engine';
 import { db } from '../../database/client.js';
@@ -86,12 +86,13 @@ export async function answerMatchQuestion(
 
   const engine = stateRow.engineState as MatchEngineState;
   const active = getActiveInnings(engine);
+  const cycleStartSeq = engine.cycleStartSeq ?? 0;
 
   // Check if any deliveries have been bowled yet
   const [ballCountRow] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(balls)
-    .where(eq(balls.matchId, matchId));
+    .where(and(eq(balls.matchId, matchId), gt(balls.seq, cycleStartSeq)));
   const totalMatchBalls = ballCountRow?.count ?? 0;
 
   if (totalMatchBalls === 0) {
@@ -169,7 +170,7 @@ export async function answerMatchQuestion(
           sixes: sql<number>`count(*) filter (where ${balls.runsBat} = 6)::int`,
         })
         .from(balls)
-        .where(and(eq(balls.matchId, matchId), eq(balls.innings, active.innings)));
+        .where(and(eq(balls.matchId, matchId), eq(balls.innings, active.innings), gt(balls.seq, cycleStartSeq)));
 
       const fours = boundaryRow?.fours ?? 0;
       const sixes = boundaryRow?.sixes ?? 0;
@@ -202,7 +203,8 @@ export async function answerMatchQuestion(
           and(
             eq(balls.matchId, matchId),
             eq(balls.innings, active.innings),
-            eq(balls.overNumber, prevOver)
+            eq(balls.overNumber, prevOver),
+            gt(balls.seq, cycleStartSeq)
           )
         );
       facts = {
@@ -253,7 +255,8 @@ export async function answerMatchQuestion(
           and(
             eq(balls.matchId, matchId),
             eq(balls.innings, active.innings),
-            gte(balls.overNumber, startOver)
+            gte(balls.overNumber, startOver),
+            gt(balls.seq, cycleStartSeq)
           )
         );
       facts = {

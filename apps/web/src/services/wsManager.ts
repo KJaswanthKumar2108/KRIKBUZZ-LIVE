@@ -1,4 +1,4 @@
-import { WsServerEventSchema, type WsBallEvent } from '@krikbuzz/shared';
+import { WsServerEventSchema, type ExtraType, type WicketType, type WsBallEvent } from '@krikbuzz/shared';
 import { apiFetch } from '../lib/api';
 import { WS_URL } from '../lib/config';
 import { type CachedBall } from '../lib/offlineDb';
@@ -228,9 +228,13 @@ class MatchWsManager {
             runsBat: b.runsBat,
             extras: b.extras,
             totalRuns: b.totalRuns,
+            extraType: b.extraType as ExtraType | undefined,
             isLegal: b.isLegal,
             wicket: b.wicket,
+            wicketType: b.wicketType as WicketType | undefined,
+            dismissedPlayer: b.dismissedPlayer,
             commentary: b.commentary ?? null,
+            commentarySource: b.commentarySource as 'llm' | 'fallback' | 'pending' | undefined,
             committedAt: b.committedAt,
           },
         });
