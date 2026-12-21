@@ -3,26 +3,25 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   Activity,
   BarChart3,
+  LogIn,
+  LogOut,
   MessageSquare,
   ShieldCheck,
   Sparkles,
   Target,
   Trophy,
-  Zap,
-  LogOut,
-  LogIn,
 } from 'lucide-react';
 import { useAuthStore } from '../stores/authStore';
 import { wsManager } from '../services/wsManager';
 import { ConnectionBadge, OfflineBanner } from './ConnectionBadge';
 
 const NAV_ITEMS = [
-  { to: '/match/demo', label: 'Live', icon: Activity },
-  { to: '/predictions', label: 'Predict', icon: Target },
-  { to: '/leaderboard', label: 'Ranks', icon: Trophy },
-  { to: '/chat', label: 'Chat', icon: MessageSquare },
-  { to: '/ask', label: 'Ask AI', icon: Sparkles },
-  { to: '/analytics', label: 'Stats', icon: BarChart3 },
+  { to: '/match/demo', label: 'Match Centre', shortLabel: 'Live', icon: Activity },
+  { to: '/predictions', label: 'Predictions', shortLabel: 'Predict', icon: Target },
+  { to: '/leaderboard', label: 'Leaderboard', shortLabel: 'Ranks', icon: Trophy },
+  { to: '/chat', label: 'Fan Chat', shortLabel: 'Chat', icon: MessageSquare },
+  { to: '/ask', label: 'Ask Match', shortLabel: 'Ask AI', icon: Sparkles },
+  { to: '/analytics', label: 'Analytics', shortLabel: 'Stats', icon: BarChart3 },
 ];
 
 export function AppShell() {
@@ -38,20 +37,27 @@ export function AppShell() {
   }, []);
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#070B14] text-slate-100 pb-16 md:pb-0">
-      <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#070B14]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
+    <div className="floodlit-backdrop flex min-h-screen flex-col bg-stadium text-ink-primary pb-16 md:pb-0">
+      <header className="sticky top-0 z-40 border-b border-edge bg-stadium/90 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
           <div className="flex items-center gap-6">
-            <Link to="/" className="flex items-center gap-2 font-display text-lg font-extrabold tracking-tight">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-lime-400 text-slate-950">
-                <Zap className="h-4 w-4 fill-current" />
+            <Link
+              to="/"
+              className="flex items-center gap-2.5 font-display text-base font-extrabold tracking-tight text-ink-primary sm:text-lg"
+            >
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-edge bg-pavilion">
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" stroke="#C7F36B" strokeWidth="2.2" />
+                  <path d="M8 7C10.5 10 10.5 14 8 17" stroke="#43D6B5" strokeWidth="1.8" strokeLinecap="round" />
+                  <path d="M16 7C13.5 10 13.5 14 16 17" stroke="#43D6B5" strokeWidth="1.8" strokeLinecap="round" />
+                </svg>
               </span>
-              <span>
-                KRIKBUZZ <span className="text-lime-400">LIVE</span>
+              <span className="tracking-wide">
+                KRIKBUZZ <span className="text-boundary">LIVE</span>
               </span>
             </Link>
 
-            <nav className="hidden items-center gap-1 md:flex">
+            <nav aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -59,15 +65,22 @@ export function AppShell() {
                     key={item.to}
                     to={item.to}
                     className={({ isActive }) =>
-                      `flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+                      `relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
                         isActive
-                          ? 'bg-lime-400/15 text-lime-300'
-                          : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100'
+                          ? 'bg-pitch text-boundary'
+                          : 'text-ink-secondary hover:bg-pavilion hover:text-ink-primary'
                       }`
                     }
                   >
-                    <Icon className="h-4 w-4" />
-                    {item.label}
+                    {({ isActive }) => (
+                      <>
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                        <span>{item.label}</span>
+                        {isActive && (
+                          <span className="absolute bottom-0 left-2 right-2 h-0.5 rounded-full bg-boundary" />
+                        )}
+                      </>
+                    )}
                   </NavLink>
                 );
               })}
@@ -75,38 +88,39 @@ export function AppShell() {
                 <NavLink
                   to="/diagnostics"
                   className={({ isActive }) =>
-                    `flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+                    `relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
                       isActive
-                        ? 'bg-purple-500/15 text-purple-300'
-                        : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100'
+                        ? 'bg-pitch text-teal'
+                        : 'text-ink-secondary hover:bg-pavilion hover:text-ink-primary'
                     }`
                   }
                 >
-                  <ShieldCheck className="h-4 w-4" />
-                  Admin
+                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                  <span>Ops</span>
                 </NavLink>
               )}
             </nav>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <ConnectionBadge />
             {user ? (
               <div className="flex items-center gap-2">
-                <span className="hidden text-xs font-medium text-slate-300 sm:inline">
+                <span className="hidden text-xs font-medium text-ink-secondary sm:inline">
                   {user.name}
                   {user.role === 'admin' && (
-                    <span className="ml-1 rounded bg-purple-500/20 px-1.5 py-0.5 text-[10px] text-purple-300">
+                    <span className="ml-1.5 rounded border border-teal/35 bg-teal/12 px-1.5 py-0.5 text-[10px] font-bold text-teal">
                       ADMIN
                     </span>
                   )}
                 </span>
                 <button
+                  type="button"
                   onClick={logout}
                   title="Sign out"
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:border-slate-600 hover:text-white"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-edge bg-pavilion px-2.5 py-1.5 text-xs font-medium text-ink-secondary transition hover:border-forest hover:bg-forest hover:text-ink-primary"
                 >
-                  <LogOut className="h-3.5 w-3.5" />
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                   <span className="hidden sm:inline">Logout</span>
                 </button>
               </div>
@@ -114,10 +128,10 @@ export function AppShell() {
               location.pathname !== '/login' && (
                 <Link
                   to="/login"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-lime-400 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-lime-300"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-boundary px-3.5 py-1.5 text-xs font-bold text-ink-onLime transition hover:brightness-105"
                 >
-                  <LogIn className="h-3.5 w-3.5" />
-                  Sign In
+                  <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Sign In</span>
                 </Link>
               )
             )}
@@ -127,12 +141,15 @@ export function AppShell() {
 
       <OfflineBanner />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
         <Outlet />
       </main>
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-800/90 bg-[#070B14]/95 backdrop-blur-md md:hidden">
+      {/* Mobile & Tablet Bottom Navigation */}
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed bottom-0 left-0 right-0 z-40 border-t border-edge bg-stadium/95 backdrop-blur-md lg:hidden"
+      >
         <div className="grid grid-cols-6">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
@@ -141,13 +158,20 @@ export function AppShell() {
                 key={item.to}
                 to={item.to}
                 className={({ isActive }) =>
-                  `flex flex-col items-center justify-center gap-1 py-2 text-[10px] font-medium ${
-                    isActive ? 'text-lime-400' : 'text-slate-400'
+                  `relative flex flex-col items-center justify-center gap-1 py-2 text-[10px] font-semibold transition-colors ${
+                    isActive ? 'text-boundary' : 'text-ink-secondary hover:text-ink-primary'
                   }`
                 }
               >
-                <Icon className="h-4 w-4" />
-                <span>{item.label}</span>
+                {({ isActive }) => (
+                  <>
+                    {isActive && (
+                      <span className="absolute top-0 left-3 right-3 h-0.5 rounded-full bg-boundary" />
+                    )}
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                    <span>{item.shortLabel}</span>
+                  </>
+                )}
               </NavLink>
             );
           })}

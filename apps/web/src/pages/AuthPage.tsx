@@ -12,6 +12,10 @@ import {
 } from '@krikbuzz/shared';
 import { ApiError, apiFetch } from '../lib/api';
 import { useAuthStore } from '../stores/authStore';
+import { Panel } from '../components/ui';
+
+const inputCls =
+  'mt-1.5 w-full rounded-xl border border-edge bg-pitch px-3.5 py-2.5 text-sm text-ink-primary placeholder:text-ink-secondary/60 outline-none transition focus:border-boundary';
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -42,63 +46,74 @@ export function LoginPage() {
 
   return (
     <div className="mx-auto max-w-md py-8">
-      <div className="rounded-2xl border border-slate-800 bg-[#0E1525] p-6 shadow-xl">
-        <div className="flex items-center gap-2 text-lime-400">
-          <LogIn className="h-5 w-5" />
-          <h1 className="font-display text-xl font-bold text-white">Sign in to Krikbuzz Live</h1>
+      <Panel className="p-6 shadow-2xl shadow-black/40">
+        <div className="flex items-center gap-2.5 text-boundary">
+          <LogIn className="h-5 w-5" aria-hidden="true" />
+          <h1 className="font-display text-xl font-bold text-ink-primary">
+            Sign in to Krikbuzz Live
+          </h1>
         </div>
-        <p className="mt-1 text-xs text-slate-400">
-          Join live over predictions, fan chat, and leaderboards.
+        <p className="mt-1 text-xs text-ink-secondary">
+          Join live over predictions, fan chat, and tournament leaderboards.
         </p>
 
         {serverError && (
-          <div className="mt-4 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+          <div
+            role="alert"
+            className="mt-4 rounded-xl border border-coral/35 bg-coral/12 px-3.5 py-2.5 text-xs font-medium text-coral"
+          >
             {serverError}
           </div>
         )}
 
         <form onSubmit={handleSubmit(onSubmit)} className="mt-5 space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-300">Email</label>
+            <label htmlFor="login-email" className="block text-xs font-semibold text-ink-secondary">
+              Email
+            </label>
             <input
+              id="login-email"
               type="email"
               {...register('email')}
               placeholder="fan@example.com"
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-[#070B14] px-3 py-2.5 text-sm text-white outline-none focus:border-lime-400"
+              className={inputCls}
             />
-            {errors.email && <p className="mt-1 text-xs text-rose-400">{errors.email.message}</p>}
+            {errors.email && <p className="mt-1 text-xs text-coral">{errors.email.message}</p>}
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300">Password</label>
+            <label htmlFor="login-password" className="block text-xs font-semibold text-ink-secondary">
+              Password
+            </label>
             <input
+              id="login-password"
               type="password"
               {...register('password')}
               placeholder="••••••••"
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-[#070B14] px-3 py-2.5 text-sm text-white outline-none focus:border-lime-400"
+              className={inputCls}
             />
             {errors.password && (
-              <p className="mt-1 text-xs text-rose-400">{errors.password.message}</p>
+              <p className="mt-1 text-xs text-coral">{errors.password.message}</p>
             )}
           </div>
 
           <button
             type="submit"
             disabled={isSubmitting}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-lime-400 px-4 py-2.5 text-sm font-bold text-slate-950 hover:bg-lime-300 disabled:opacity-60"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-boundary px-4 py-2.5 text-sm font-bold text-ink-onLime transition hover:brightness-105 disabled:opacity-60"
           >
-            {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
-            Sign In
+            {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+            <span>Sign In</span>
           </button>
         </form>
 
-        <p className="mt-4 text-center text-xs text-slate-400">
+        <p className="mt-5 text-center text-xs text-ink-secondary">
           New fan?{' '}
-          <Link to="/signup" className="font-semibold text-lime-400 hover:underline">
+          <Link to="/signup" className="font-semibold text-boundary hover:underline">
             Create an account
           </Link>
         </p>
-      </div>
+      </Panel>
     </div>
   );
 }
@@ -132,74 +147,86 @@ export function SignupPage() {
 
   return (
     <div className="mx-auto max-w-md py-8">
-      <div className="rounded-2xl border border-slate-800 bg-[#0E1525] p-6 shadow-xl">
-        <div className="flex items-center gap-2 text-lime-400">
-          <UserPlus className="h-5 w-5" />
-          <h1 className="font-display text-xl font-bold text-white">Create Fan Account</h1>
+      <Panel className="p-6 shadow-2xl shadow-black/40">
+        <div className="flex items-center gap-2.5 text-boundary">
+          <UserPlus className="h-5 w-5" aria-hidden="true" />
+          <h1 className="font-display text-xl font-bold text-ink-primary">Create Fan Account</h1>
         </div>
-        <p className="mt-1 text-xs text-slate-400">
-          Compete on the live over-prediction leaderboard and join fan chat.
+        <p className="mt-1 text-xs text-ink-secondary">
+          Compete on the live over-prediction leaderboard and join match-day chat.
         </p>
 
         {serverError && (
-          <div className="mt-4 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+          <div
+            role="alert"
+            className="mt-4 rounded-xl border border-coral/35 bg-coral/12 px-3.5 py-2.5 text-xs font-medium text-coral"
+          >
             {serverError}
           </div>
         )}
 
         <form onSubmit={handleSubmit(onSubmit)} className="mt-5 space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-300">Display Name</label>
+            <label htmlFor="signup-name" className="block text-xs font-semibold text-ink-secondary">
+              Display Name
+            </label>
             <input
+              id="signup-name"
               type="text"
               {...register('name')}
               placeholder="Cricket Fan"
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-[#070B14] px-3 py-2.5 text-sm text-white outline-none focus:border-lime-400"
+              className={inputCls}
             />
-            {errors.name && <p className="mt-1 text-xs text-rose-400">{errors.name.message}</p>}
+            {errors.name && <p className="mt-1 text-xs text-coral">{errors.name.message}</p>}
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300">Email</label>
+            <label htmlFor="signup-email" className="block text-xs font-semibold text-ink-secondary">
+              Email
+            </label>
             <input
+              id="signup-email"
               type="email"
               {...register('email')}
               placeholder="fan@example.com"
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-[#070B14] px-3 py-2.5 text-sm text-white outline-none focus:border-lime-400"
+              className={inputCls}
             />
-            {errors.email && <p className="mt-1 text-xs text-rose-400">{errors.email.message}</p>}
+            {errors.email && <p className="mt-1 text-xs text-coral">{errors.email.message}</p>}
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300">Password</label>
+            <label htmlFor="signup-password" className="block text-xs font-semibold text-ink-secondary">
+              Password
+            </label>
             <input
+              id="signup-password"
               type="password"
               {...register('password')}
               placeholder="At least 8 characters"
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-[#070B14] px-3 py-2.5 text-sm text-white outline-none focus:border-lime-400"
+              className={inputCls}
             />
             {errors.password && (
-              <p className="mt-1 text-xs text-rose-400">{errors.password.message}</p>
+              <p className="mt-1 text-xs text-coral">{errors.password.message}</p>
             )}
           </div>
 
           <button
             type="submit"
             disabled={isSubmitting}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-lime-400 px-4 py-2.5 text-sm font-bold text-slate-950 hover:bg-lime-300 disabled:opacity-60"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-boundary px-4 py-2.5 text-sm font-bold text-ink-onLime transition hover:brightness-105 disabled:opacity-60"
           >
-            {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
-            Create Account
+            {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+            <span>Create Account</span>
           </button>
         </form>
 
-        <p className="mt-4 text-center text-xs text-slate-400">
+        <p className="mt-5 text-center text-xs text-ink-secondary">
           Already have an account?{' '}
-          <Link to="/login" className="font-semibold text-lime-400 hover:underline">
+          <Link to="/login" className="font-semibold text-boundary hover:underline">
             Sign in
           </Link>
         </p>
-      </div>
+      </Panel>
     </div>
   );
 }

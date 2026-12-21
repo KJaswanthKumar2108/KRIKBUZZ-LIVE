@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, Clock, Lock, Target } from 'lucide-react';
+import { CheckCircle2, Clock, Lock, Target, Trophy } from 'lucide-react';
 import { PREDICTION_BUCKETS, type PredictionBucket } from '@krikbuzz/shared';
 import { ApiError, apiFetch } from '../lib/api';
 import { useAuthStore } from '../stores/authStore';
 import { useMatchStore } from '../stores/matchStore';
+import { EmptyState, Panel, SkeletonBlock, StatusPill } from '../components/ui';
 
 interface PredictionItem {
   id: string;
@@ -17,8 +18,15 @@ interface PredictionItem {
   createdAt: string;
 }
 
+interface LeaderboardEntry {
+  rank: number;
+  userId: string;
+  totalPoints: number;
+}
+
 export function PredictionsPage() {
   const token = useAuthStore((s) => s.token);
+  const user = useAuthStore((s) => s.user);
   const scoreboard = useMatchStore((s) => s.scoreboard);
   const queryClient = useQueryClient();
   const [selectedBucket, setSelectedBucket] = useState<PredictionBucket>('6-10');
@@ -28,15 +36,23 @@ export function PredictionsPage() {
   const legalBalls = scoreboard?.legalBalls ?? 0;
   const currentOver = Math.floor(legalBalls / 6);
   const ballsIntoCurrentOver = legalBalls % 6;
-  // Target the next unstarted over
   const targetOver = ballsIntoCurrentOver === 0 ? currentOver : currentOver + 1;
   const ballsUntilTargetOver = ballsIntoCurrentOver === 0 ? 0 : 6 - ballsIntoCurrentOver;
 
   const { data: myPredictions, isLoading } = useQuery({
     queryKey: ['my-predictions', 'demo'],
-    queryFn: () => apiFetch<{ predictions: PredictionItem[] }>('/api/matches/demo/predictions/me', { token }),
+    queryFn: () =>
+      apiFetch<{ predictions: PredictionItem[] }>('/api/matches/demo/predictions/me', { token }),
     enabled: Boolean(token),
   });
+
+  const { data: lbData } = useQuery({
+    queryKey: ['leaderboard', 'demo'],
+    queryFn: () => apiFetch<{ leaderboard: LeaderboardEntry[] }>('/api/matches/demo/leaderboard'),
+    staleTime: 5000,
+  });
+
+  const myRank = user ? lbData?.leaderboard.find((e) => e.userId === user.id) : null;
 
   const existingForTarget = myPredictions?.predictions.find(
     (p) => p.innings === currentInnings && p.overNumber === targetOver
@@ -67,76 +83,91 @@ export function PredictionsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-2xl border border-slate-800 bg-[#0E1525] p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Target className="h-5 w-5 text-lime-400" />
-            <h1 className="font-display text-xl font-bold text-white">Over Predictions</h1>
+      <Panel className="p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Target className="h-5 w-5 text-boundary" aria-hidden="true" />
+            <h1 className="font-display text-xl font-bold text-ink-primary">Over Predictions</h1>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-xs text-slate-300">
-            <Clock className="h-3.5 w-3.5 text-lime-400" />
-            Innings {currentInnings} • Target Over {targetOver + 1}
-            {ballsUntilTargetOver > 0 && ` (opens/locks in ${ballsUntilTargetOver} balls)`}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {myRank && (
+              <StatusPill tone="teal" className="tabular-nums">
+                <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
+                Rank #{myRank.rank} • {myRank.totalPoints} pts
+              </StatusPill>
+            )}
+            <StatusPill tone="amber" className="tabular-nums">
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+              Inn {currentInnings} • Over {targetOver + 1}
+              {ballsUntilTargetOver > 0 && ` (${ballsUntilTargetOver}b left)`}
+            </StatusPill>
+          </div>
         </div>
 
-        <p className="mt-2 text-xs text-slate-400">
-          Predict total runs scored in Over {targetOver + 1}. Exact bucket ={' '}
-          <strong className="text-lime-400">10 pts</strong>, adjacent ={' '}
-          <strong className="text-emerald-400">3 pts</strong>. Locks as soon as the first ball of
-          the over is bowled.
+        <p className="mt-2.5 text-xs leading-relaxed text-ink-secondary">
+          Predict total runs scored in Over {targetOver + 1}. Exact bucket earns{' '}
+          <strong className="text-boundary">10 pts</strong>, adjacent earns{' '}
+          <strong className="text-teal">3 pts</strong>. Predictions lock transactionally when the
+          first delivery of the target over begins.
         </p>
 
         {!token ? (
-          <div className="mt-5 rounded-xl border border-slate-800 bg-[#070B14] p-4 text-sm text-slate-300">
-            <Link to="/login" className="font-bold text-lime-400 hover:underline">
+          <div className="mt-5 rounded-xl border border-edge bg-pitch p-4 text-sm text-ink-secondary">
+            <Link to="/login" className="font-bold text-boundary hover:underline">
               Sign in
             </Link>{' '}
             or{' '}
-            <Link to="/signup" className="font-bold text-lime-400 hover:underline">
-              create an account
+            <Link to="/signup" className="font-bold text-boundary hover:underline">
+              create a fan account
             </Link>{' '}
-            to submit over predictions and earn leaderboard points.
+            to submit over predictions and compete on the leaderboard.
           </div>
         ) : existingForTarget ? (
-          <div className="mt-5 flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-200">
-            <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+          <div className="mt-5 flex items-center gap-3 rounded-xl border border-amber/35 bg-amber/12 p-4 text-sm text-ink-primary">
+            <CheckCircle2 className="h-5 w-5 shrink-0 text-amber" aria-hidden="true" />
             <div>
-              Submitted <strong className="text-white">{existingForTarget.bucket} runs</strong> for
-              Over {targetOver + 1} ({existingForTarget.status}).
+              Submitted <strong className="text-boundary">{existingForTarget.bucket} runs</strong>{' '}
+              for Over {targetOver + 1}{' '}
+              <span className="text-xs text-ink-secondary">({existingForTarget.status})</span>
             </div>
           </div>
         ) : targetOver >= 20 ? (
-          <div className="mt-5 flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 p-4 text-sm text-slate-400">
-            <Lock className="h-4 w-4" />
+          <div className="mt-5 flex items-center gap-2 rounded-xl border border-amber/35 bg-amber/12 p-4 text-sm text-amber">
+            <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
             Innings complete — awaiting next innings.
           </div>
         ) : (
           <div className="mt-5 space-y-4">
-            <div className="grid grid-cols-3 gap-3">
-              {PREDICTION_BUCKETS.map((bucket) => (
-                <button
-                  key={bucket}
-                  type="button"
-                  onClick={() => setSelectedBucket(bucket)}
-                  className={`rounded-xl border p-4 text-center transition ${
-                    selectedBucket === bucket
-                      ? 'border-lime-400 bg-lime-400/15 text-lime-300'
-                      : 'border-slate-800 bg-[#070B14] text-slate-300 hover:border-slate-700'
-                  }`}
-                >
-                  <div className="font-display text-lg font-extrabold">{bucket}</div>
-                  <div className="mt-0.5 text-[11px] text-slate-400">runs</div>
-                </button>
-              ))}
+            <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label="Run buckets">
+              {PREDICTION_BUCKETS.map((bucket) => {
+                const selected = selectedBucket === bucket;
+                return (
+                  <button
+                    key={bucket}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => setSelectedBucket(bucket)}
+                    className={`rounded-xl border p-4 text-center transition ${
+                      selected
+                        ? 'border-boundary bg-boundary/15 text-boundary'
+                        : 'border-edge bg-pitch text-ink-primary hover:border-forest hover:bg-forest'
+                    }`}
+                  >
+                    <div className="font-display text-lg font-extrabold tabular-nums">{bucket}</div>
+                    <div className="mt-0.5 text-[11px] text-ink-secondary">runs</div>
+                  </button>
+                );
+              })}
             </div>
 
             {feedback && (
               <div
-                className={`rounded-lg px-3 py-2 text-xs ${
+                role="status"
+                className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
                   feedback.type === 'ok'
-                    ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                    : 'border border-rose-500/30 bg-rose-500/10 text-rose-300'
+                    ? 'border-teal/35 bg-teal/12 text-teal'
+                    : 'border-coral/35 bg-coral/12 text-coral'
                 }`}
               >
                 {feedback.text}
@@ -147,7 +178,7 @@ export function PredictionsPage() {
               type="button"
               disabled={submitMutation.isPending}
               onClick={() => submitMutation.mutate(selectedBucket)}
-              className="w-full rounded-xl bg-lime-400 px-4 py-3 text-sm font-bold text-slate-950 hover:bg-lime-300 disabled:opacity-60 sm:w-auto"
+              className="w-full rounded-xl bg-boundary px-5 py-3 text-sm font-bold text-ink-onLime transition hover:brightness-105 disabled:opacity-60 sm:w-auto"
             >
               {submitMutation.isPending
                 ? 'Locking prediction...'
@@ -155,50 +186,60 @@ export function PredictionsPage() {
             </button>
           </div>
         )}
-      </div>
+      </Panel>
 
-      {/* Personal History */}
       {token && (
-        <div className="rounded-2xl border border-slate-800 bg-[#0E1525] p-5">
-          <h2 className="font-display text-base font-bold text-white">Your Prediction History</h2>
+        <Panel className="p-5">
+          <h2 className="font-display text-base font-bold text-ink-primary">
+            Your Prediction History
+          </h2>
           {isLoading ? (
-            <div className="mt-4 h-24 animate-pulse rounded-xl bg-slate-900" />
+            <div className="mt-4">
+              <SkeletonBlock className="h-24" />
+            </div>
           ) : !myPredictions?.predictions.length ? (
-            <p className="mt-3 text-xs text-slate-400">No predictions submitted yet for this match.</p>
+            <div className="mt-4">
+              <EmptyState
+                icon={<Target className="h-5 w-5" />}
+                title="No predictions yet"
+                description="Select a run bucket above to lock in your first over prediction."
+              />
+            </div>
           ) : (
-            <div className="mt-3 divide-y divide-slate-800/70">
+            <div className="mt-3 divide-y divide-edge">
               {myPredictions.predictions.map((p) => (
-                <div key={p.id} className="flex items-center justify-between py-2.5 text-sm">
-                  <div>
-                    <span className="font-medium text-white">
-                      Innings {p.innings} • Over {p.overNumber + 1}
+                <div
+                  key={p.id}
+                  className="flex items-center justify-between py-3 text-sm tabular-nums"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="font-semibold text-ink-primary">
+                      Inn {p.innings} • Over {p.overNumber + 1}
                     </span>
-                    <span className="ml-2 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-300">
-                      {p.bucket}
-                    </span>
+                    <StatusPill tone="neutral">{p.bucket}</StatusPill>
                   </div>
-                  <div className="text-right">
+                  <div>
                     {p.status === 'scored' ? (
                       <span
                         className={`font-bold ${
                           p.points === 10
-                            ? 'text-lime-400'
+                            ? 'text-boundary'
                             : p.points === 3
-                              ? 'text-emerald-400'
-                              : 'text-slate-400'
+                              ? 'text-teal'
+                              : 'text-ink-secondary'
                         }`}
                       >
                         +{p.points} pts
                       </span>
                     ) : (
-                      <span className="text-xs text-amber-300">Pending</span>
+                      <StatusPill tone="amber">Pending</StatusPill>
                     )}
                   </div>
                 </div>
               ))}
             </div>
           )}
-        </div>
+        </Panel>
       )}
     </div>
   );

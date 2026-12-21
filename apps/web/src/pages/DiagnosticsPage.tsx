@@ -3,6 +3,7 @@ import { ShieldCheck } from 'lucide-react';
 import { ApiError, apiFetch } from '../lib/api';
 import { useAuthStore } from '../stores/authStore';
 import { useMatchStore } from '../stores/matchStore';
+import { Panel, SkeletonBlock, StatusPill } from '../components/ui';
 
 interface DiagnosticsResponse {
   timestamp: string;
@@ -25,7 +26,13 @@ interface DiagnosticsResponse {
     fallbackCount: number;
     groqConfigured: boolean;
   };
-  redis: { configured: boolean; connected: boolean; mode: string; latencyMs?: number; error: string | null };
+  redis: {
+    configured: boolean;
+    connected: boolean;
+    mode: string;
+    latencyMs?: number;
+    error: string | null;
+  };
   database: { ok: boolean; latencyMs?: number; error?: string };
   ai: { groqConfigured: boolean; model: string };
   uptimeSeconds: number;
@@ -45,21 +52,19 @@ export function DiagnosticsPage() {
 
   if (!token || user?.role !== 'admin') {
     return (
-      <div className="rounded-2xl border border-rose-500/30 bg-rose-950/20 p-6 text-sm text-rose-200">
-        Administrator authentication required to view system diagnostics.
-      </div>
+      <Panel className="border-coral/35 p-6 text-sm font-medium text-coral">
+        Administrator authentication required to access system diagnostics.
+      </Panel>
     );
   }
 
-  if (isLoading) {
-    return <div className="h-48 animate-pulse rounded-2xl border border-slate-800 bg-[#0E1525]" />;
-  }
+  if (isLoading) return <SkeletonBlock className="h-56" />;
 
   if (error) {
     return (
-      <div className="rounded-2xl border border-rose-500/30 bg-rose-950/20 p-6 text-sm text-rose-200">
+      <Panel className="border-coral/35 p-6 text-sm font-medium text-coral">
         {error instanceof ApiError ? error.message : 'Failed to load diagnostics.'}
-      </div>
+      </Panel>
     );
   }
 
@@ -67,77 +72,96 @@ export function DiagnosticsPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-2.5 rounded-2xl border border-purple-500/25 bg-[#0E1525] p-5">
-        <ShieldCheck className="h-5 w-5 text-purple-400" />
-        <div>
-          <h1 className="font-display text-xl font-bold text-white">Admin System Diagnostics</h1>
-          <p className="text-xs text-slate-400">
-            Live backend telemetry • Snapshot at {new Date(data.timestamp).toLocaleTimeString()}
-          </p>
+      <Panel className="flex flex-wrap items-center justify-between gap-3 p-5">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-edge bg-pitch text-teal">
+            <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div>
+            <h1 className="font-display text-xl font-bold text-ink-primary">
+              Operations & System Diagnostics
+            </h1>
+            <p className="text-xs text-ink-secondary tabular-nums">
+              Genuine backend telemetry • Snapshot {new Date(data.timestamp).toLocaleTimeString()}
+            </p>
+          </div>
         </div>
-      </div>
+        <StatusPill tone="teal" className="tabular-nums">
+          Uptime {data.uptimeSeconds}s
+        </StatusPill>
+      </Panel>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <div className="rounded-xl border border-slate-800 bg-[#0E1525] p-4">
-          <div className="text-xs text-slate-400">Current Match Sequence</div>
-          <div className="mt-1 font-display text-2xl font-bold text-lime-400">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 tabular-nums">
+        <Panel className="p-4">
+          <div className="text-xs font-semibold text-ink-secondary">Match Sequence</div>
+          <div className="mt-1.5 font-display text-2xl font-extrabold text-boundary">
             #{data.currentSeq}
           </div>
-          <div className="mt-1 text-[11px] text-slate-400">
+          <div className="mt-1 text-xs text-ink-secondary">
             Last event:{' '}
             {data.lastEventTimestamp ? new Date(data.lastEventTimestamp).toLocaleTimeString() : '—'}
           </div>
-        </div>
+        </Panel>
 
-        <div className="rounded-xl border border-slate-800 bg-[#0E1525] p-4">
-          <div className="text-xs text-slate-400">WebSocket & Delivery</div>
-          <div className="mt-1 font-display text-2xl font-bold text-white">
-            {data.websocket.activeConnections} clients
+        <Panel className="p-4">
+          <div className="text-xs font-semibold text-ink-secondary">WebSocket Connections</div>
+          <div className="mt-1.5 font-display text-2xl font-extrabold text-ink-primary">
+            {data.websocket.activeConnections} active
           </div>
-          <div className="mt-1 text-[11px] text-slate-400">
-            Client measured latency: {lastLatencyMs !== null ? `${lastLatencyMs} ms` : '—'}
+          <div className="mt-1 text-xs text-ink-secondary">
+            Client receipt latency: {lastLatencyMs !== null ? `${lastLatencyMs} ms` : '—'}
           </div>
-        </div>
+        </Panel>
 
-        <div className="rounded-xl border border-slate-800 bg-[#0E1525] p-4">
-          <div className="text-xs text-slate-400">Demo Simulator</div>
-          <div className="mt-1 font-display text-lg font-bold text-emerald-400">
-            {data.simulator.running ? 'Running (Advisory Lock)' : 'Stopped / Standby'}
+        <Panel className="p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-ink-secondary">Demo Simulator</span>
+            <StatusPill tone={data.simulator.running ? 'teal' : 'amber'}>
+              {data.simulator.running ? 'Running' : 'Standby'}
+            </StatusPill>
           </div>
-          <div className="mt-1 text-[11px] text-slate-400">
-            Interval: {data.simulator.intervalMs} ms
+          <div className="mt-2 text-xs text-ink-secondary">
+            Advisory lock: {data.simulator.hasAdvisoryLock ? 'Held' : 'Not held'} •{' '}
+            {data.simulator.intervalMs} ms
           </div>
-        </div>
+        </Panel>
 
-        <div className="rounded-xl border border-slate-800 bg-[#0E1525] p-4">
-          <div className="text-xs text-slate-400">PostgreSQL Health</div>
-          <div className="mt-1 font-display text-lg font-bold text-white">
-            {data.database.ok ? `Healthy (${data.database.latencyMs} ms)` : 'Unhealthy'}
+        <Panel className="p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-ink-secondary">PostgreSQL</span>
+            <StatusPill tone={data.database.ok ? 'teal' : 'coral'}>
+              {data.database.ok ? `Healthy (${data.database.latencyMs} ms)` : 'Unhealthy'}
+            </StatusPill>
           </div>
-          <div className="mt-1 text-[11px] text-slate-400">
+          <div className="mt-2 text-xs text-ink-secondary">
             Pending outbox events: {data.outbox.pendingEvents}
           </div>
-        </div>
+        </Panel>
 
-        <div className="rounded-xl border border-slate-800 bg-[#0E1525] p-4">
-          <div className="text-xs text-slate-400">Redis Pub/Sub</div>
-          <div className="mt-1 font-display text-lg font-bold text-white">
-            {data.redis.connected ? `Connected (${data.redis.latencyMs} ms)` : 'Fallback Mode'}
+        <Panel className="p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-ink-secondary">Redis Pub/Sub</span>
+            <StatusPill tone={data.redis.connected ? 'teal' : 'amber'}>
+              {data.redis.connected ? `Connected (${data.redis.latencyMs} ms)` : 'Memory Fallback'}
+            </StatusPill>
           </div>
-          <div className="mt-1 text-[11px] text-slate-400">
-            {data.redis.error ?? 'Active'}
+          <div className="mt-2 text-xs text-ink-secondary">
+            {data.redis.connected ? 'Multi-instance fan-out active' : (data.redis.error ?? 'Not configured')}
           </div>
-        </div>
+        </Panel>
 
-        <div className="rounded-xl border border-slate-800 bg-[#0E1525] p-4">
-          <div className="text-xs text-slate-400">AI & Commentary Worker</div>
-          <div className="mt-1 font-display text-lg font-bold text-purple-300">
-            {data.ai.groqConfigured ? `Groq (${data.ai.model})` : 'Deterministic Fallback'}
+        <Panel className="p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-ink-secondary">AI Commentary Worker</span>
+            <StatusPill tone={data.ai.groqConfigured ? 'teal' : 'amber'}>
+              {data.ai.groqConfigured ? data.ai.model : 'Fallback Mode'}
+            </StatusPill>
           </div>
-          <div className="mt-1 text-[11px] text-slate-400">
-            Queue: {data.commentaryWorker.queueDepth} • Processed: {data.commentaryWorker.processedCount}
+          <div className="mt-2 text-xs text-ink-secondary">
+            Queue: {data.commentaryWorker.queueDepth} • Processed:{' '}
+            {data.commentaryWorker.processedCount}
           </div>
-        </div>
+        </Panel>
       </div>
     </div>
   );

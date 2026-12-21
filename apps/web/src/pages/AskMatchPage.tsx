@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { AlertCircle, CheckCircle2, HelpCircle, Loader2, Send, Sparkles } from 'lucide-react';
 import type { AskMatchResponse } from '@krikbuzz/shared';
 import { ApiError, apiFetch } from '../lib/api';
+import { EmptyState, Panel, StatusPill } from '../components/ui';
 
 const EXAMPLE_QUESTIONS = [
   'Who is the top scorer?',
@@ -56,13 +57,13 @@ export function AskMatchPage() {
 
   return (
     <div className="space-y-5">
-      <div className="rounded-2xl border border-purple-500/25 bg-[#0E1525] p-5">
-        <div className="flex items-center gap-2 text-purple-400">
-          <Sparkles className="h-5 w-5" />
-          <h1 className="font-display text-xl font-bold text-white">Ask the Match</h1>
+      <Panel className="border-teal/30 p-5">
+        <div className="flex items-center gap-2.5 text-teal">
+          <Sparkles className="h-5 w-5" aria-hidden="true" />
+          <h1 className="font-display text-xl font-bold text-ink-primary">Ask the Match</h1>
         </div>
-        <p className="mt-1 text-xs text-slate-400">
-          Grounded AI assistant backed by parameterised PostgreSQL queries. Unsupported or
+        <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
+          Grounded AI assistant backed by parameterised PostgreSQL match queries. Out-of-scope or
           unverified questions are honestly refused.
         </p>
 
@@ -73,7 +74,7 @@ export function AskMatchPage() {
               type="button"
               onClick={() => submitQuestion(q)}
               disabled={askMutation.isPending}
-              className="rounded-full border border-slate-700/80 bg-[#070B14] px-3 py-1.5 text-xs text-slate-300 transition hover:border-purple-400/50 hover:text-white disabled:opacity-50"
+              className="rounded-full border border-edge bg-pitch px-3 py-1.5 text-xs font-medium text-ink-secondary transition hover:border-teal/50 hover:text-ink-primary disabled:opacity-50"
             >
               {q}
             </button>
@@ -91,68 +92,69 @@ export function AskMatchPage() {
             type="text"
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
-            placeholder="Ask a question about the live match..."
-            className="flex-1 rounded-xl border border-slate-700 bg-[#070B14] px-3.5 py-2.5 text-sm text-white outline-none focus:border-purple-400"
+            aria-label="Ask a question about the match"
+            placeholder="Ask about scorers, wickets, run rate, partnerships, or overs..."
+            className="flex-1 rounded-xl border border-edge bg-pitch px-3.5 py-2.5 text-sm text-ink-primary placeholder:text-ink-secondary/60 outline-none focus:border-teal"
           />
           <button
             type="submit"
             disabled={askMutation.isPending || question.trim().length < 3}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-purple-500 px-4 py-2.5 text-sm font-bold text-white hover:bg-purple-400 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-teal px-4 py-2.5 text-sm font-bold text-ink-onTeal transition hover:brightness-105 disabled:opacity-50"
           >
             {askMutation.isPending ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
             ) : (
-              <Send className="h-4 w-4" />
+              <Send className="h-4 w-4" aria-hidden="true" />
             )}
-            Ask
+            <span>Ask</span>
           </button>
         </form>
-      </div>
+      </Panel>
 
-      {/* Conversation History */}
       <div className="space-y-3">
         {history.length === 0 ? (
-          <div className="rounded-2xl border border-slate-800 bg-[#0E1525] p-8 text-center text-sm text-slate-400">
-            Click a suggested question above or type your own to query verified match facts.
-          </div>
+          <EmptyState
+            icon={<Sparkles className="h-5 w-5 text-teal" />}
+            title="Ask a grounded match question"
+            description="Select a suggested prompt above or type your own question to query live match data."
+          />
         ) : (
           [...history].reverse().map((item) => (
-            <div
-              key={item.id}
-              className="rounded-2xl border border-slate-800 bg-[#0E1525] p-4 space-y-2.5"
-            >
-              <div className="text-xs font-semibold text-slate-400">Q: {item.question}</div>
+            <Panel key={item.id} className="space-y-3 p-4">
+              <div className="text-xs font-semibold text-ink-secondary">Q: {item.question}</div>
               {item.error ? (
-                <div className="flex items-center gap-2 text-sm text-rose-300">
-                  <AlertCircle className="h-4 w-4 shrink-0" />
-                  {item.error}
+                <div className="flex items-center gap-2 text-sm text-coral">
+                  <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{item.error}</span>
                 </div>
               ) : (
                 item.response && (
                   <>
-                    <p className="text-sm leading-relaxed text-white">{item.response.answer}</p>
-                    <div className="flex items-center gap-2">
+                    <p className="text-sm leading-relaxed text-ink-primary">
+                      {item.response.answer}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
                       {item.response.provenance === 'verified_match_data' ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
-                          <CheckCircle2 className="h-3 w-3" />
+                        <StatusPill tone="teal">
+                          <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                           Verified Match Data
-                        </span>
+                        </StatusPill>
                       ) : item.response.provenance === 'insufficient_data' ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
-                          <HelpCircle className="h-3 w-3" />
+                        <StatusPill tone="amber">
+                          <HelpCircle className="h-3 w-3" aria-hidden="true" />
                           Insufficient Data
-                        </span>
+                        </StatusPill>
                       ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-700/60 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300">
-                          <HelpCircle className="h-3 w-3" />
+                        <StatusPill tone="neutral">
+                          <HelpCircle className="h-3 w-3" aria-hidden="true" />
                           Unsupported Question
-                        </span>
+                        </StatusPill>
                       )}
                     </div>
                   </>
                 )
               )}
-            </div>
+            </Panel>
           ))
         )}
       </div>
