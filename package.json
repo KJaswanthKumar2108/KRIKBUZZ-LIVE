@@ -1,0 +1,31 @@
+{
+  "name": "krikbuzz-live",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Krikbuzz Live — AI-powered, real-time cricket match centre",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev --workspace=@krikbuzz/api",
+    "dev:web": "npm run dev --workspace=@krikbuzz/web",
+    "build": "npm run build --workspace=@krikbuzz/shared && npm run build --workspace=@krikbuzz/cricket-engine && npm run build --workspace=@krikbuzz/api && npm run build --workspace=@krikbuzz/web",
+    "typecheck": "npm run typecheck --workspace=@krikbuzz/shared && npm run typecheck --workspace=@krikbuzz/cricket-engine && npm run typecheck --workspace=@krikbuzz/api && npm run typecheck --workspace=@krikbuzz/web",
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:contract": "vitest run tests/contract",
+    "test:integration": "vitest run tests/integration",
+    "test:load": "node tests/load/ws-load-test.mjs",
+    "db:generate": "npm run db:generate --workspace=@krikbuzz/api",
+    "db:migrate": "npm run db:migrate --workspace=@krikbuzz/api"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

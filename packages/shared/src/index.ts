@@ -1,0 +1,195 @@
+import { z } from 'zod';
+
+export const DEMO_MATCH_ID = 'demo' as const;
+
+export const PREDICTION_BUCKETS = ['0-5', '6-10', '11+'] as const;
+export type PredictionBucket = (typeof PREDICTION_BUCKETS)[number];
+
+export const CHAT_RATE_LIMIT = {
+  maxMessages: 5,
+  windowSeconds: 10,
+} as const;
+
+export const UserRoleSchema = z.enum(['fan', 'admin']);
+export type UserRole = z.infer<typeof UserRoleSchema>;
+
+export const SignupRequestSchema = z.object({
+  email: z.string().trim().email('Valid email is required').max(255),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(128),
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
+});
+export type SignupRequest = z.infer<typeof SignupRequestSchema>;
+
+export const LoginRequestSchema = z.object({
+  email: z.string().trim().email('Valid email is required').max(255),
+  password: z.string().min(1, 'Password is required').max(128),
+});
+export type LoginRequest = z.infer<typeof LoginRequestSchema>;
+
+export const UserDtoSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string().email(),
+  role: UserRoleSchema,
+});
+export type UserDto = z.infer<typeof UserDtoSchema>;
+
+export const AuthResponseSchema = z.object({
+  token: z.string(),
+  user: UserDtoSchema,
+});
+export type AuthResponse = z.infer<typeof AuthResponseSchema>;
+
+export const ExtraTypeSchema = z.enum(['none', 'wide', 'no_ball', 'bye', 'leg_bye']);
+export type ExtraType = z.infer<typeof ExtraTypeSchema>;
+
+export const WicketTypeSchema = z.enum([
+  'none',
+  'bowled',
+  'caught',
+  'lbw',
+  'run_out',
+  'stumped',
+]);
+export type WicketType = z.infer<typeof WicketTypeSchema>;
+
+export const BallPayloadSchema = z.object({
+  innings: z.number().int().min(1).max(2),
+  over: z.number().int().min(0).max(50),
+  ballInOver: z.number().int().min(0).max(6),
+  batter: z.string(),
+  bowler: z.string(),
+  runsBat: z.number().int().min(0).max(6),
+  extras: z.number().int().min(0).max(7),
+  totalRuns: z.number().int().min(0).max(12),
+  extraType: ExtraTypeSchema.optional(),
+  isLegal: z.boolean(),
+  wicket: z.boolean(),
+  wicketType: WicketTypeSchema.optional(),
+  dismissedPlayer: z.string().nullable().optional(),
+  commentary: z.string().nullable().optional(),
+  commentarySource: z.enum(['llm', 'fallback', 'pending']).optional(),
+  committedAt: z.string().optional(),
+  // Optional snapshot fields for live scoreboard sync
+  totalScore: z.number().int().min(0).optional(),
+  totalWickets: z.number().int().min(0).max(10).optional(),
+  legalBalls: z.number().int().min(0).optional(),
+  runRate: z.number().min(0).optional(),
+  target: z.number().int().nullable().optional(),
+  striker: z.string().optional(),
+  nonStriker: z.string().optional(),
+});
+export type BallPayload = z.infer<typeof BallPayloadSchema>;
+
+export const WsBallEventSchema = z.object({
+  type: z.literal('ball'),
+  seq: z.number().int().positive(),
+  matchId: z.string(),
+  ball: BallPayloadSchema,
+});
+export type WsBallEvent = z.infer<typeof WsBallEventSchema>;
+
+export const WsCommentaryEventSchema = z.object({
+  type: z.literal('commentary'),
+  seq: z.number().int().positive(),
+  matchId: z.string().optional(),
+  text: z.string(),
+  source: z.enum(['llm', 'fallback']).optional(),
+});
+export type WsCommentaryEvent = z.infer<typeof WsCommentaryEventSchema>;
+
+export const WsChatEventSchema = z.object({
+  type: z.literal('chat'),
+  matchId: z.string(),
+  message: z.object({
+    id: z.string(),
+    userId: z.string(),
+    userName: z.string(),
+    text: z.string(),
+    createdAt: z.string(),
+  }),
+});
+export type WsChatEvent = z.infer<typeof WsChatEventSchema>;
+
+export const WsLeaderboardEventSchema = z.object({
+  type: z.literal('leaderboard'),
+  matchId: z.string(),
+  innings: z.number().int(),
+  overNumber: z.number().int(),
+});
+export type WsLeaderboardEvent = z.infer<typeof WsLeaderboardEventSchema>;
+
+export const WsServerEventSchema = z.discriminatedUnion('type', [
+  WsBallEventSchema,
+  WsCommentaryEventSchema,
+  WsChatEventSchema,
+  WsLeaderboardEventSchema,
+]);
+export type WsServerEvent = z.infer<typeof WsServerEventSchema>;
+
+export const PredictionBucketSchema = z.enum(PREDICTION_BUCKETS);
+
+export const CreatePredictionRequestSchema = z.object({
+  innings: z.number().int().min(1).max(2),
+  over: z.number().int().min(0).max(19),
+  bucket: PredictionBucketSchema,
+});
+export type CreatePredictionRequest = z.infer<typeof CreatePredictionRequestSchema>;
+
+export const CreateChatMessageRequestSchema = z.object({
+  text: z
+    .string()
+    .trim()
+    .min(1, 'Message cannot be empty')
+    .max(280, 'Message must be 280 characters or fewer'),
+});
+export type CreateChatMessageRequest = z.infer<typeof CreateChatMessageRequestSchema>;
+
+export const ModerationResultSchema = z.object({
+  decision: z.enum(['allow', 'reject']),
+  category: z.enum(['clean', 'profanity', 'harassment', 'hate_speech', 'spam', 'prompt_injection', 'unsafe']),
+  reason: z.string(),
+});
+export type ModerationResult = z.infer<typeof ModerationResultSchema>;
+
+export const AskMatchRequestSchema = z.object({
+  question: z
+    .string()
+    .trim()
+    .min(3, 'Question must be at least 3 characters')
+    .max(300, 'Question must be 300 characters or fewer'),
+});
+export type AskMatchRequest = z.infer<typeof AskMatchRequestSchema>;
+
+export const AskMatchResponseSchema = z.object({
+  answer: z.string(),
+  provenance: z.enum(['verified_match_data', 'insufficient_data', 'unsupported_question']),
+  facts: z.record(z.unknown()).optional(),
+});
+export type AskMatchResponse = z.infer<typeof AskMatchResponseSchema>;
+
+export type ConnectionState = 'LIVE' | 'RECONNECTING' | 'CATCHING_UP' | 'OFFLINE';
+
+export function getBucketForRuns(runs: number): PredictionBucket {
+  if (runs <= 5) return '0-5';
+  if (runs <= 10) return '6-10';
+  return '11+';
+}
+
+export function scorePrediction(
+  predicted: PredictionBucket,
+  actualRuns: number
+): { points: number; isCorrect: boolean; isAdjacent: boolean; actualBucket: PredictionBucket } {
+  const actualBucket = getBucketForRuns(actualRuns);
+  const predictedIdx = PREDICTION_BUCKETS.indexOf(predicted);
+  const actualIdx = PREDICTION_BUCKETS.indexOf(actualBucket);
+  const diff = Math.abs(predictedIdx - actualIdx);
+
+  if (diff === 0) {
+    return { points: 10, isCorrect: true, isAdjacent: false, actualBucket };
+  }
+  if (diff === 1) {
+    return { points: 3, isCorrect: false, isAdjacent: true, actualBucket };
+  }
+  return { points: 0, isCorrect: false, isAdjacent: false, actualBucket };
+}

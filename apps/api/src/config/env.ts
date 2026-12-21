@@ -1,0 +1,44 @@
+import dotenv from 'dotenv';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// Load .env from repo root if present
+dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
+dotenv.config();
+
+const EnvSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(3001),
+  HOST: z.string().default('0.0.0.0'),
+  FRONTEND_ORIGIN: z.string().default('http://localhost:5173'),
+  DATABASE_URL: z
+    .string()
+    .min(1, 'DATABASE_URL is required')
+    .default('postgresql://krikbuzz:krikbuzz@localhost:5432/krikbuzz_live'),
+  REDIS_URL: z.string().optional().default(''),
+  JWT_SECRET: z
+    .string()
+    .min(16, 'JWT_SECRET must be at least 16 characters')
+    .default('dev-change-this-to-a-strong-32-char-secret-in-production'),
+  JWT_EXPIRES_IN: z.string().default('7d'),
+  ADMIN_EMAIL: z.string().optional().default(''),
+  ADMIN_PASSWORD: z.string().optional().default(''),
+  ADMIN_NAME: z.string().default('Match Admin'),
+  SIMULATOR_ENABLED: z
+    .string()
+    .transform((v) => v !== 'false' && v !== '0')
+    .default('true'),
+  SIMULATOR_INTERVAL_MS: z.coerce.number().int().min(200).max(3000).default(2500),
+  GROQ_API_KEY: z.string().optional().default(''),
+  GROQ_MODEL: z.string().default('llama-3.3-70b-versatile'),
+});
+
+const parsed = EnvSchema.safeParse(process.env);
+if (!parsed.success) {
+  console.error('Invalid environment configuration:', parsed.error.flatten().fieldErrors);
+  process.exit(1);
+}
+
+export const env = parsed.data;
