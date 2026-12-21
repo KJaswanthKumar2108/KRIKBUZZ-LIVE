@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Medal, Trophy } from 'lucide-react';
+import { Trophy } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useAuthStore } from '../stores/authStore';
 import { useMatchStore } from '../stores/matchStore';
@@ -53,7 +53,7 @@ export function LeaderboardPage() {
         </div>
 
         {myEntry && (
-          <StatusPill tone="lime" className="px-3 py-1 tabular-nums">
+          <StatusPill tone="green" className="px-3 py-1 tabular-nums">
             Your Rank #{myEntry.rank} • {myEntry.totalPoints} pts
           </StatusPill>
         )}
@@ -84,31 +84,32 @@ export function LeaderboardPage() {
               <tbody className="divide-y divide-edge">
                 {entries.map((entry) => {
                   const isMe = user?.id === entry.userId;
-                  const isTopThree = entry.rank <= 3;
+                  const isPodium = entry.rank <= 3;
                   return (
                     <tr
                       key={entry.userId}
-                      className={isMe ? 'bg-boundary/10' : 'transition-colors hover:bg-pitch/60'}
+                      className={isMe ? 'bg-selected' : 'transition-colors hover:bg-pitch/60'}
                     >
                       <td className="px-4 py-3 font-display font-extrabold">
                         <span
-                          className={`inline-flex items-center gap-1 ${
-                            isTopThree ? 'text-amber' : 'text-ink-secondary'
+                          className={`inline-flex items-center justify-center rounded-md px-2 py-0.5 text-xs ${
+                            isPodium
+                              ? 'border border-amber/35 bg-amber/12 text-amber'
+                              : 'text-ink-secondary'
                           }`}
                         >
-                          {entry.rank === 1 && <Medal className="h-3.5 w-3.5" aria-hidden="true" />}
                           #{entry.rank}
                         </span>
                       </td>
                       <td className="px-4 py-3 font-semibold text-ink-primary">
                         {entry.userName}
                         {isMe && (
-                          <span className="ml-2 rounded border border-boundary/35 bg-boundary/15 px-1.5 py-0.5 text-[10px] font-bold text-boundary">
+                          <span className="ml-2 rounded border border-green/35 bg-green/12 px-1.5 py-0.5 text-[10px] font-bold text-green">
                             YOU
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-right font-bold text-boundary">
+                      <td className="px-4 py-3 text-right font-bold text-green">
                         {entry.totalPoints}
                       </td>
                       <td className="px-4 py-3 text-right font-semibold text-teal">

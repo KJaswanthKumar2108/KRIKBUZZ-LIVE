@@ -52,8 +52,8 @@ export function DiagnosticsPage() {
 
   if (!token || user?.role !== 'admin') {
     return (
-      <Panel className="border-coral/35 p-6 text-sm font-medium text-coral">
-        Administrator authentication required to access system diagnostics.
+      <Panel className="border-red/35 p-6 text-sm font-medium text-red">
+        Administrator authentication required to access operations & system diagnostics.
       </Panel>
     );
   }
@@ -62,7 +62,7 @@ export function DiagnosticsPage() {
 
   if (error) {
     return (
-      <Panel className="border-coral/35 p-6 text-sm font-medium text-coral">
+      <Panel className="border-red/35 p-6 text-sm font-medium text-red">
         {error instanceof ApiError ? error.message : 'Failed to load diagnostics.'}
       </Panel>
     );
@@ -72,7 +72,7 @@ export function DiagnosticsPage() {
 
   return (
     <div className="space-y-5">
-      <Panel className="flex flex-wrap items-center justify-between gap-3 p-5">
+      <Panel className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-t-teal p-5">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-edge bg-pitch text-teal">
             <ShieldCheck className="h-5 w-5" aria-hidden="true" />
@@ -94,7 +94,7 @@ export function DiagnosticsPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 tabular-nums">
         <Panel className="p-4">
           <div className="text-xs font-semibold text-ink-secondary">Match Sequence</div>
-          <div className="mt-1.5 font-display text-2xl font-extrabold text-boundary">
+          <div className="mt-1.5 font-display text-2xl font-extrabold text-green">
             #{data.currentSeq}
           </div>
           <div className="mt-1 text-xs text-ink-secondary">
@@ -116,7 +116,7 @@ export function DiagnosticsPage() {
         <Panel className="p-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-ink-secondary">Demo Simulator</span>
-            <StatusPill tone={data.simulator.running ? 'teal' : 'amber'}>
+            <StatusPill tone={data.simulator.running ? 'green' : 'amber'}>
               {data.simulator.running ? 'Running' : 'Standby'}
             </StatusPill>
           </div>
@@ -129,7 +129,7 @@ export function DiagnosticsPage() {
         <Panel className="p-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-ink-secondary">PostgreSQL</span>
-            <StatusPill tone={data.database.ok ? 'teal' : 'coral'}>
+            <StatusPill tone={data.database.ok ? 'green' : 'red'}>
               {data.database.ok ? `Healthy (${data.database.latencyMs} ms)` : 'Unhealthy'}
             </StatusPill>
           </div>
@@ -141,7 +141,7 @@ export function DiagnosticsPage() {
         <Panel className="p-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-ink-secondary">Redis Pub/Sub</span>
-            <StatusPill tone={data.redis.connected ? 'teal' : 'amber'}>
+            <StatusPill tone={data.redis.connected ? 'green' : 'amber'}>
               {data.redis.connected ? `Connected (${data.redis.latencyMs} ms)` : 'Memory Fallback'}
             </StatusPill>
           </div>

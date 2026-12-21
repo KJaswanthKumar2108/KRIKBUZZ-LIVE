@@ -15,7 +15,7 @@ import { useAuthStore } from '../stores/authStore';
 import { Panel } from '../components/ui';
 
 const inputCls =
-  'mt-1.5 w-full rounded-xl border border-edge bg-pitch px-3.5 py-2.5 text-sm text-ink-primary placeholder:text-ink-secondary/60 outline-none transition focus:border-boundary';
+  'mt-1.5 w-full rounded-xl border border-edge bg-pitch px-3.5 py-2.5 text-sm text-ink-primary placeholder:text-ink-secondary/70 outline-none transition focus:border-green';
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -46,8 +46,8 @@ export function LoginPage() {
 
   return (
     <div className="mx-auto max-w-md py-8">
-      <Panel className="p-6 shadow-2xl shadow-black/40">
-        <div className="flex items-center gap-2.5 text-boundary">
+      <Panel className="p-6">
+        <div className="flex items-center gap-2.5 text-green">
           <LogIn className="h-5 w-5" aria-hidden="true" />
           <h1 className="font-display text-xl font-bold text-ink-primary">
             Sign in to Krikbuzz Live
@@ -60,7 +60,7 @@ export function LoginPage() {
         {serverError && (
           <div
             role="alert"
-            className="mt-4 rounded-xl border border-coral/35 bg-coral/12 px-3.5 py-2.5 text-xs font-medium text-coral"
+            className="mt-4 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-xs font-medium text-red"
           >
             {serverError}
           </div>
@@ -78,11 +78,14 @@ export function LoginPage() {
               placeholder="fan@example.com"
               className={inputCls}
             />
-            {errors.email && <p className="mt-1 text-xs text-coral">{errors.email.message}</p>}
+            {errors.email && <p className="mt-1 text-xs text-red">{errors.email.message}</p>}
           </div>
 
           <div>
-            <label htmlFor="login-password" className="block text-xs font-semibold text-ink-secondary">
+            <label
+              htmlFor="login-password"
+              className="block text-xs font-semibold text-ink-secondary"
+            >
               Password
             </label>
             <input
@@ -92,15 +95,13 @@ export function LoginPage() {
               placeholder="••••••••"
               className={inputCls}
             />
-            {errors.password && (
-              <p className="mt-1 text-xs text-coral">{errors.password.message}</p>
-            )}
+            {errors.password && <p className="mt-1 text-xs text-red">{errors.password.message}</p>}
           </div>
 
           <button
             type="submit"
             disabled={isSubmitting}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-boundary px-4 py-2.5 text-sm font-bold text-ink-onLime transition hover:brightness-105 disabled:opacity-60"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-green px-4 py-2.5 text-sm font-bold text-green-fg transition hover:opacity-90 disabled:opacity-60"
           >
             {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
             <span>Sign In</span>
@@ -109,7 +110,7 @@ export function LoginPage() {
 
         <p className="mt-5 text-center text-xs text-ink-secondary">
           New fan?{' '}
-          <Link to="/signup" className="font-semibold text-boundary hover:underline">
+          <Link to="/signup" className="font-semibold text-green hover:underline">
             Create an account
           </Link>
         </p>
@@ -147,8 +148,8 @@ export function SignupPage() {
 
   return (
     <div className="mx-auto max-w-md py-8">
-      <Panel className="p-6 shadow-2xl shadow-black/40">
-        <div className="flex items-center gap-2.5 text-boundary">
+      <Panel className="p-6">
+        <div className="flex items-center gap-2.5 text-green">
           <UserPlus className="h-5 w-5" aria-hidden="true" />
           <h1 className="font-display text-xl font-bold text-ink-primary">Create Fan Account</h1>
         </div>
@@ -159,7 +160,7 @@ export function SignupPage() {
         {serverError && (
           <div
             role="alert"
-            className="mt-4 rounded-xl border border-coral/35 bg-coral/12 px-3.5 py-2.5 text-xs font-medium text-coral"
+            className="mt-4 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-xs font-medium text-red"
           >
             {serverError}
           </div>
@@ -177,7 +178,7 @@ export function SignupPage() {
               placeholder="Cricket Fan"
               className={inputCls}
             />
-            {errors.name && <p className="mt-1 text-xs text-coral">{errors.name.message}</p>}
+            {errors.name && <p className="mt-1 text-xs text-red">{errors.name.message}</p>}
           </div>
 
           <div>
@@ -191,11 +192,14 @@ export function SignupPage() {
               placeholder="fan@example.com"
               className={inputCls}
             />
-            {errors.email && <p className="mt-1 text-xs text-coral">{errors.email.message}</p>}
+            {errors.email && <p className="mt-1 text-xs text-red">{errors.email.message}</p>}
           </div>
 
           <div>
-            <label htmlFor="signup-password" className="block text-xs font-semibold text-ink-secondary">
+            <label
+              htmlFor="signup-password"
+              className="block text-xs font-semibold text-ink-secondary"
+            >
               Password
             </label>
             <input
@@ -205,15 +209,13 @@ export function SignupPage() {
               placeholder="At least 8 characters"
               className={inputCls}
             />
-            {errors.password && (
-              <p className="mt-1 text-xs text-coral">{errors.password.message}</p>
-            )}
+            {errors.password && <p className="mt-1 text-xs text-red">{errors.password.message}</p>}
           </div>
 
           <button
             type="submit"
             disabled={isSubmitting}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-boundary px-4 py-2.5 text-sm font-bold text-ink-onLime transition hover:brightness-105 disabled:opacity-60"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-green px-4 py-2.5 text-sm font-bold text-green-fg transition hover:opacity-90 disabled:opacity-60"
           >
             {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
             <span>Create Account</span>
@@ -222,7 +224,7 @@ export function SignupPage() {
 
         <p className="mt-5 text-center text-xs text-ink-secondary">
           Already have an account?{' '}
-          <Link to="/login" className="font-semibold text-boundary hover:underline">
+          <Link to="/login" className="font-semibold text-green hover:underline">
             Sign in
           </Link>
         </p>

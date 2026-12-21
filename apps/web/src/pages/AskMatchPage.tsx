@@ -57,10 +57,12 @@ export function AskMatchPage() {
 
   return (
     <div className="space-y-5">
-      <Panel className="border-teal/30 p-5">
+      <Panel className="border-t-2 border-t-teal p-5">
         <div className="flex items-center gap-2.5 text-teal">
           <Sparkles className="h-5 w-5" aria-hidden="true" />
-          <h1 className="font-display text-xl font-bold text-ink-primary">Ask the Match</h1>
+          <h1 className="font-display text-xl font-bold text-ink-primary">
+            Ask the Match — Cricket Analyst
+          </h1>
         </div>
         <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
           Grounded AI assistant backed by parameterised PostgreSQL match queries. Out-of-scope or
@@ -94,12 +96,12 @@ export function AskMatchPage() {
             onChange={(e) => setQuestion(e.target.value)}
             aria-label="Ask a question about the match"
             placeholder="Ask about scorers, wickets, run rate, partnerships, or overs..."
-            className="flex-1 rounded-xl border border-edge bg-pitch px-3.5 py-2.5 text-sm text-ink-primary placeholder:text-ink-secondary/60 outline-none focus:border-teal"
+            className="flex-1 rounded-xl border border-edge bg-pitch px-3.5 py-2.5 text-sm text-ink-primary placeholder:text-ink-secondary/70 outline-none focus:border-teal"
           />
           <button
             type="submit"
             disabled={askMutation.isPending || question.trim().length < 3}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal px-4 py-2.5 text-sm font-bold text-ink-onTeal transition hover:brightness-105 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-teal px-4 py-2.5 text-sm font-bold text-teal-fg transition hover:opacity-90 disabled:opacity-50"
           >
             {askMutation.isPending ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -116,14 +118,14 @@ export function AskMatchPage() {
           <EmptyState
             icon={<Sparkles className="h-5 w-5 text-teal" />}
             title="Ask a grounded match question"
-            description="Select a suggested prompt above or type your own question to query live match data."
+            description="Select a suggested prompt above or type your own question to query live match facts."
           />
         ) : (
           [...history].reverse().map((item) => (
             <Panel key={item.id} className="space-y-3 p-4">
               <div className="text-xs font-semibold text-ink-secondary">Q: {item.question}</div>
               {item.error ? (
-                <div className="flex items-center gap-2 text-sm text-coral">
+                <div className="flex items-center gap-2 text-sm text-red">
                   <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{item.error}</span>
                 </div>

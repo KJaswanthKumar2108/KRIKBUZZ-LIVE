@@ -20,7 +20,7 @@ export function FanChatPage() {
   const user = useAuthStore((s) => s.user);
   const chatTick = useMatchStore((s) => s.chatTick);
   const [text, setText] = useState('');
-  const [feedback, setFeedback] = useState<{ tone: 'coral' | 'amber'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ tone: 'red' | 'amber'; text: string } | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const { data, isLoading, refetch } = useQuery({
@@ -58,10 +58,10 @@ export function FanChatPage() {
             text: `Rate limit reached (5 messages / 10s). Try again in ${err.retryAfterSeconds ?? 5}s.`,
           });
         } else {
-          setFeedback({ tone: 'coral', text: err.message });
+          setFeedback({ tone: 'red', text: err.message });
         }
       } else {
-        setFeedback({ tone: 'coral', text: 'Failed to send message.' });
+        setFeedback({ tone: 'red', text: 'Failed to send message.' });
       }
     },
   });
@@ -76,12 +76,16 @@ export function FanChatPage() {
 
   return (
     <Panel className="flex h-[calc(100vh-11.5rem)] flex-col overflow-hidden">
-      <div className="flex items-center justify-between border-b border-edge bg-pitch px-5 py-3.5">
-        <div className="flex items-center gap-2.5">
-          <MessageSquare className="h-5 w-5 text-boundary" aria-hidden="true" />
-          <h1 className="font-display text-lg font-bold text-ink-primary">Match-Day Fan Chat</h1>
+      <div className="flex items-center justify-between gap-2 border-b border-edge bg-pitch px-4 py-3.5 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <MessageSquare className="h-5 w-5 shrink-0 text-green" aria-hidden="true" />
+          <h1 className="truncate font-display text-base font-bold text-ink-primary sm:text-lg">
+            Match-Day Fan Chat
+          </h1>
         </div>
-        <StatusPill tone="teal">AI Moderated • 5 / 10s</StatusPill>
+        <StatusPill tone="teal" className="shrink-0 whitespace-nowrap">
+          Moderated • 5 / 10s
+        </StatusPill>
       </div>
 
       <div className="flex-1 space-y-3.5 overflow-y-auto p-4">
@@ -105,7 +109,7 @@ export function FanChatPage() {
                 <div
                   className={`max-w-[82%] rounded-2xl border px-3.5 py-2.5 text-sm leading-relaxed ${
                     isMe
-                      ? 'border-boundary/35 bg-boundary/12 text-ink-primary'
+                      ? 'border-green/35 bg-selected text-ink-primary'
                       : 'border-edge bg-pitch text-ink-primary'
                   }`}
                 >
@@ -123,9 +127,9 @@ export function FanChatPage() {
           <div
             role="alert"
             className={`mb-2.5 flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium ${
-              feedback.tone === 'coral'
-                ? 'border-coral/35 bg-coral/12 text-coral'
-                : 'border-amber/35 bg-amber/12 text-amber'
+              feedback.tone === 'red'
+                ? 'border-red/35 bg-red/10 text-red'
+                : 'border-amber/35 bg-amber/10 text-amber'
             }`}
           >
             <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -135,7 +139,7 @@ export function FanChatPage() {
 
         {!token ? (
           <div className="py-2 text-center text-xs text-ink-secondary">
-            <Link to="/login" className="font-bold text-boundary hover:underline">
+            <Link to="/login" className="font-bold text-green hover:underline">
               Sign in
             </Link>{' '}
             to join the live fan conversation.
@@ -149,12 +153,12 @@ export function FanChatPage() {
               maxLength={280}
               aria-label="Fan chat message"
               placeholder="Share your reaction to the delivery..."
-              className="flex-1 rounded-xl border border-edge bg-pavilion px-3.5 py-2.5 text-sm text-ink-primary placeholder:text-ink-secondary/60 outline-none focus:border-boundary"
+              className="flex-1 rounded-xl border border-edge bg-card px-3.5 py-2.5 text-sm text-ink-primary placeholder:text-ink-secondary/70 outline-none focus:border-green"
             />
             <button
               type="submit"
               disabled={sendMutation.isPending || !text.trim()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-boundary px-4 py-2.5 text-sm font-bold text-ink-onLime transition hover:brightness-105 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-green px-4 py-2.5 text-sm font-bold text-green-fg transition hover:opacity-90 disabled:opacity-50"
             >
               <Send className="h-4 w-4" aria-hidden="true" />
               <span className="hidden sm:inline">Send</span>

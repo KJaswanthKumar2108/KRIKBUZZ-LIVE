@@ -10,14 +10,11 @@ export function ConnectionBadge() {
       <span
         role="status"
         aria-label={`Live stream connected, sequence ${lastAppliedSeq}`}
-        className="inline-flex items-center gap-1.5 rounded-full border border-teal/35 bg-teal/12 px-2.5 py-1 text-xs font-semibold text-teal tabular-nums"
+        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-green/30 bg-green/10 px-2 py-1 text-[11px] font-semibold text-green tabular-nums sm:px-2.5 sm:text-xs"
       >
-        <span className="relative flex h-2 w-2" aria-hidden="true">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-teal opacity-75" />
-          <span className="relative inline-flex h-2 w-2 rounded-full bg-teal" />
-        </span>
+        <span className="h-2 w-2 shrink-0 rounded-full bg-green" aria-hidden="true" />
         <span>LIVE</span>
-        <span className="text-[11px] text-teal/80">#{lastAppliedSeq}</span>
+        <span className="hidden text-[11px] opacity-80 sm:inline">#{lastAppliedSeq}</span>
       </span>
     );
   }
@@ -26,9 +23,9 @@ export function ConnectionBadge() {
     return (
       <span
         role="status"
-        className="inline-flex items-center gap-1.5 rounded-full border border-boundary/35 bg-boundary/12 px-2.5 py-1 text-xs font-semibold text-boundary"
+        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-teal/30 bg-teal/10 px-2 py-1 text-[11px] font-semibold text-teal sm:gap-1.5 sm:px-2.5 sm:text-xs"
       >
-        <ArrowDownToLine className="h-3.5 w-3.5 animate-bounce" aria-hidden="true" />
+        <ArrowDownToLine className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span>CATCHING UP</span>
       </span>
     );
@@ -38,10 +35,11 @@ export function ConnectionBadge() {
     return (
       <span
         role="status"
-        className="inline-flex items-center gap-1.5 rounded-full border border-amber/35 bg-amber/12 px-2.5 py-1 text-xs font-semibold text-amber"
+        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-amber/30 bg-amber/10 px-2 py-1 text-[11px] font-semibold text-amber sm:gap-1.5 sm:px-2.5 sm:text-xs"
       >
-        <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-        <span>RECONNECTING</span>
+        <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+        <span className="hidden sm:inline">RECONNECTING</span>
+        <span className="sm:hidden">SYNCING</span>
       </span>
     );
   }
@@ -49,9 +47,9 @@ export function ConnectionBadge() {
   return (
     <span
       role="status"
-      className="inline-flex items-center gap-1.5 rounded-full border border-coral/35 bg-coral/12 px-2.5 py-1 text-xs font-semibold text-coral"
+      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-red/30 bg-red/10 px-2 py-1 text-[11px] font-semibold text-red sm:gap-1.5 sm:px-2.5 sm:text-xs"
     >
-      <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
+      <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span>OFFLINE</span>
     </span>
   );
@@ -66,12 +64,12 @@ export function OfflineBanner() {
   return (
     <div
       role="alert"
-      className="border-b border-coral/30 bg-coral/10 px-4 py-2 text-xs text-ink-primary"
+      className="border-b border-red/25 bg-red/10 px-4 py-2 text-xs text-ink-primary"
     >
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
-        <span className="flex items-center gap-2 font-medium text-coral">
+        <span className="flex items-center gap-2 font-semibold text-red">
           <Radio className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          Offline Mode — Showing last cached scorecard from IndexedDB (not live).
+          Offline Mode — Displaying cached scorecard from IndexedDB (not live).
         </span>
         {lastSyncAt && (
           <span className="text-ink-secondary tabular-nums">

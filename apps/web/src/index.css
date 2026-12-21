@@ -2,36 +2,61 @@
 @tailwind components;
 @tailwind utilities;
 
+/* DAYLIGHT — Light Mode (Default) */
 :root {
-  --fp-bg-stadium: #07130F;
-  --fp-bg-pavilion: #0D1E18;
-  --fp-bg-pitch: #142A22;
-  --fp-bg-forest: #1D382D;
-  --fp-border-edge: #263B31;
-  --fp-lime: #C7F36B;
-  --fp-teal: #43D6B5;
-  --fp-amber: #F2B95F;
-  --fp-coral: #F0786A;
-  --fp-text-primary: #F3F6EF;
-  --fp-text-secondary: #A9B8AE;
-  --fp-text-on-lime: #102016;
-  --fp-text-on-teal: #07130F;
+  color-scheme: light;
+  --bg-canvas: #F5F7F2;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #FFFFFF;
+  --bg-pitch: #E8F1E8;
+  --bg-selected: #DCE8D9;
+  --text-primary: #17251D;
+  --text-secondary: #59675E;
+  --accent-green: #1E6B45;
+  --accent-green-fg: #FFFFFF;
+  --accent-teal: #087F83;
+  --accent-teal-fg: #FFFFFF;
+  --semantic-amber: #925A0B;
+  --semantic-red: #B93832;
+  --border-subtle: #DCE4DC;
+  --shadow-card: 0 1px 3px rgba(23, 37, 29, 0.06), 0 1px 2px rgba(23, 37, 29, 0.04);
+  --chart-grid: #DCE4DC;
+  --chart-axis: #59675E;
+}
+
+/* FLOODLIGHT — Dark Mode */
+.dark {
+  color-scheme: dark;
+  --bg-canvas: #0C1511;
+  --bg-card: #14211A;
+  --bg-elevated: #1A2B22;
+  --bg-pitch: #1D3025;
+  --bg-selected: #263A2D;
+  --text-primary: #EAF1EA;
+  --text-secondary: #A8B8AD;
+  --accent-green: #8BCB68;
+  --accent-green-fg: #0C1511;
+  --accent-teal: #5BC8B4;
+  --accent-teal-fg: #0C1511;
+  --semantic-amber: #F4C36A;
+  --semantic-red: #FF8177;
+  --border-subtle: #293B30;
+  --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.28);
+  --chart-grid: #293B30;
+  --chart-axis: #A8B8AD;
 }
 
 @layer base {
-  html {
-    color-scheme: dark;
-  }
-
   body {
-    background-color: var(--fp-bg-stadium);
-    color: var(--fp-text-primary);
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
     font-family: 'Inter', system-ui, sans-serif;
     overflow-x: hidden;
+    transition: background-color 150ms ease, color 150ms ease;
   }
 
   *:focus-visible {
-    outline: 2px solid var(--fp-lime);
+    outline: 2px solid var(--accent-green);
     outline-offset: 2px;
   }
 }
@@ -40,25 +65,29 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle floodlit stadium radial atmosphere */
-.floodlit-backdrop {
-  background-image:
-    radial-gradient(ellipse 80% 45% at 50% -10%, rgba(67, 214, 181, 0.08), transparent 70%),
-    radial-gradient(ellipse 60% 35% at 85% 0%, rgba(199, 243, 107, 0.05), transparent 65%);
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
-/* Custom scrollbar */
+/* Subtle custom scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #0D1E18;
+  background: var(--bg-canvas);
 }
 ::-webkit-scrollbar-thumb {
-  background: #263B31;
+  background: var(--border-subtle);
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #365245;
+  background: var(--text-secondary);
 }

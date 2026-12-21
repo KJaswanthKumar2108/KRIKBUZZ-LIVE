@@ -1,17 +1,42 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#07130F" />
-    <meta name="description" content="Krikbuzz Live — Every Ball. Every Fan. Every Insight. Real-time cricket broadcast and match intelligence." />
+    <meta name="theme-color" content="#F5F7F2" />
+    <meta
+      name="description"
+      content="Krikbuzz Live — Every Ball. Every Fan. Every Insight. Real-time cricket broadcast and match intelligence."
+    />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap"
+      rel="stylesheet"
+    />
     <title>Krikbuzz Live — Every Ball. Every Fan. Every Insight.</title>
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem('krikbuzz_theme_v1') || 'system';
+          var systemDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var isDark = pref === 'floodlight' || (pref === 'system' && systemDark);
+          var root = document.documentElement;
+          if (isDark) {
+            root.classList.add('dark');
+            root.dataset.theme = 'floodlight';
+          } else {
+            root.classList.remove('dark');
+            root.dataset.theme = 'daylight';
+          }
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', isDark ? '#0C1511' : '#F5F7F2');
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-stadium text-ink-primary antialiased selection:bg-boundary selection:text-ink-onLime">
+  <body class="bg-canvas text-ink-primary antialiased selection:bg-green selection:text-green-fg">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

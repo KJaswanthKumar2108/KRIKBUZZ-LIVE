@@ -1,40 +1,34 @@
-# FLOODLIT PAVILION — Design System
+# BOUNDARY GREEN — Design System
 
 **Product:** Krikbuzz Live  
-**Tokens Source:** `apps/web/src/index.css` (`:root` CSS variables) & `apps/web/tailwind.config.js`
+**Themes:** Daylight (Light), Floodlight (Dark), System (OS-aware)  
+**Tokens:** `apps/web/src/index.css` (`:root` / `.dark`) & `apps/web/tailwind.config.js`
 
-## 1. Color Palette & Surface Hierarchy
+## 1. Exact Color Palette
 
-| Token | Hex | Role |
+| Semantic Role | Daylight (Light) | Floodlight (Dark) |
 | --- | --- | --- |
-| Stadium Night (`stadium`) | `#07130F` | Primary page canvas with subtle floodlit radial atmosphere |
-| Deep Pavilion (`pavilion`) | `#0D1E18` | Primary cards and panels (`Panel`) |
-| Raised Pitch (`pitch`) | `#142A22` | Elevated inner panels, form inputs, table headers |
-| Forest Edge (`forest`) | `#1D382D` | Hover states and secondary button surfaces |
-| Border (`edge`) | `#263B31` | 1px structural borders and dividers |
+| Canvas (`--bg-canvas`) | `#F5F7F2` | `#0C1511` |
+| Main Card (`--bg-card`) | `#FFFFFF` | `#14211A` |
+| Elevated Card (`--bg-elevated`) | `#FFFFFF` | `#1A2B22` |
+| Soft Pitch (`--bg-pitch`) | `#E8F1E8` | `#1D3025` |
+| Selected Surface (`--bg-selected`) | `#DCE8D9` | `#263A2D` |
+| Primary Text (`--text-primary`) | `#17251D` | `#EAF1EA` |
+| Secondary Text (`--text-secondary`) | `#59675E` | `#A8B8AD` |
+| Primary Green (`--accent-green`) | `#1E6B45` | `#8BCB68` |
+| AI Teal (`--accent-teal`) | `#087F83` | `#5BC8B4` |
+| Amber (`--semantic-amber`) | `#925A0B` | `#F4C36A` |
+| Wicket / Error Red (`--semantic-red`) | `#B93832` | `#FF8177` |
+| Border (`--border-subtle`) | `#DCE4DC` | `#293B30` |
 
-## 2. Brand & Semantic Color Roles
+## 2. Theme Engine
+- **Zero-flash initialization**: Inline `<script>` in `apps/web/index.html` applies `.dark` and `data-theme` before first paint using `localStorage.getItem('krikbuzz_theme_v1')` (default `'system'`).
+- **Non-destructive switching**: `useThemeStore` (`apps/web/src/stores/themeStore.ts`) updates DOM classes, `theme-color` meta, and CSS variables in place without reloading, disconnecting WebSockets, or resetting match/auth state.
+- **System listener**: Subscribes to `prefers-color-scheme: dark` `change` events.
 
-| Token | Hex | Semantic Usage |
-| --- | --- | --- |
-| Boundary Lime (`boundary`) | `#C7F36B` | Primary CTAs, active navigation indicator, selected prediction bucket, 6-run ball chips, primary chart series |
-| Scoreboard Teal (`teal`) | `#43D6B5` | Live status, AI insights (Ask the Match, AI commentary badges), 4-run ball chips, secondary chart series, healthy diagnostics |
-| Championship Amber (`amber`) | `#F2B95F` | Warnings, pending predictions, over-lock indicators, extras (`wd`/`nb`), top-3 leaderboard ranks, fallback notices |
-| Wicket Coral (`coral`) | `#F0786A` | Wickets (`W` chips & wicket counts), offline/error states, chat moderation rejections |
-
-### Text & Contrast (WCAG 2.2 AA)
-- **Primary (`#F3F6EF`)**: >13:1 contrast on `#0D1E18` and `#07130F`.
-- **Secondary (`#A9B8AE`)**: >6.5:1 contrast on `#0D1E18` and >7.5:1 on `#07130F`.
-- **On Boundary Lime (`#102016`)**: >11:1 contrast on `#C7F36B`.
-- **On Scoreboard Teal (`#07130F`)**: >9:1 contrast on `#43D6B5`.
-
-## 3. Typography & Numerals
-- **Display**: `Manrope` (700/800) for headlines, score totals, and section headers.
+## 3. Typography & Accessibility (WCAG 2.2 AA)
+- **Display**: `Manrope` (600/700/800) for scores and headings.
 - **Body**: `Inter` (400/500/600/700) for commentary, chat, forms, and tables.
-- **Tabular Numerals**: `.tabular-nums` applied to all scores, overs, run rates, sequence numbers, countdowns, and leaderboard/analytics tables.
-
-## 4. Reusable Components (`apps/web/src/components/ui.tsx`)
-- `Panel`: Surface-layered container (`pavilion` default, `pitch` when `elevated`).
-- `StatusPill`: Semantic pill (`lime`, `teal`, `amber`, `coral`, `neutral`) pairing icon + text label (never color-only).
-- `EmptyState` & `SkeletonBlock`: Consistent loading and empty feedback across all routes.
-- `getBallChipStyle`: Semantic ball outcome chips (`W` coral, `6` lime, `4` teal, `wd`/`nb` amber, runs neutral).
+- **Tabular Numerals**: `.tabular-nums` on all scores, overs, run rates, sequence IDs, and tables.
+- **No color-only status**: Ball outcomes (`W`, `6`, `4`, `wd`, `nb`, `b`, `lb`, runs) and status pills always pair color with explicit text labels and `aria-label`s.
+- **Reduced motion**: `@media (prefers-reduced-motion: reduce)` disables transitions and animations.

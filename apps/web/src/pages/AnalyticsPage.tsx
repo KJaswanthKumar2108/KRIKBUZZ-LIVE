@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Area,
@@ -19,13 +20,25 @@ interface AnalyticsMatchResponse {
     currentInnings: 1 | 2;
     innings1: {
       battingTeam: string;
-      batters: Record<string, { name: string; runs: number; balls: number; fours: number; sixes: number; isOut: boolean }>;
-      bowlers: Record<string, { name: string; legalBalls: number; runsConceded: number; wickets: number }>;
+      batters: Record<
+        string,
+        { name: string; runs: number; balls: number; fours: number; sixes: number; isOut: boolean }
+      >;
+      bowlers: Record<
+        string,
+        { name: string; legalBalls: number; runsConceded: number; wickets: number }
+      >;
     };
     innings2: {
       battingTeam: string;
-      batters: Record<string, { name: string; runs: number; balls: number; fours: number; sixes: number; isOut: boolean }>;
-      bowlers: Record<string, { name: string; legalBalls: number; runsConceded: number; wickets: number }>;
+      batters: Record<
+        string,
+        { name: string; runs: number; balls: number; fours: number; sixes: number; isOut: boolean }
+      >;
+      bowlers: Record<
+        string,
+        { name: string; legalBalls: number; runsConceded: number; wickets: number }
+      >;
     } | null;
   };
   recentBalls: Array<{
@@ -69,6 +82,28 @@ export function AnalyticsPage() {
     refetchInterval: 5000,
   });
 
+  const { overData, progressionData } = useMemo(() => {
+    if (!data) return { overData: [], progressionData: [] };
+    const inningsBalls = data.recentBalls.filter(
+      (b) => b.innings === data.engineState.currentInnings
+    );
+    const overMap = new Map<number, { over: string; runs: number; wickets: number }>();
+    for (const b of inningsBalls) {
+      const key = b.overNumber;
+      const prev = overMap.get(key) ?? { over: `Ov ${key + 1}`, runs: 0, wickets: 0 };
+      prev.runs += b.totalRuns;
+      if (b.isWicket) prev.wickets += 1;
+      overMap.set(key, prev);
+    }
+    const overs = Array.from(overMap.values());
+    let cumulative = 0;
+    const prog = overs.map((o) => {
+      cumulative += o.runs;
+      return { over: o.over, totalRuns: cumulative };
+    });
+    return { overData: overs, progressionData: prog };
+  }, [data]);
+
   if (isLoading || !data) {
     return (
       <div className="space-y-5">
@@ -83,26 +118,6 @@ export function AnalyticsPage() {
       ? data.engineState.innings2
       : data.engineState.innings1;
 
-  const inningsBalls = data.recentBalls.filter(
-    (b) => b.innings === data.engineState.currentInnings
-  );
-
-  const overMap = new Map<number, { over: string; runs: number; wickets: number }>();
-  for (const b of inningsBalls) {
-    const key = b.overNumber;
-    const prev = overMap.get(key) ?? { over: `Ov ${key + 1}`, runs: 0, wickets: 0 };
-    prev.runs += b.totalRuns;
-    if (b.isWicket) prev.wickets += 1;
-    overMap.set(key, prev);
-  }
-  const overData = Array.from(overMap.values());
-
-  let cumulative = 0;
-  const progressionData = overData.map((o) => {
-    cumulative += o.runs;
-    return { over: o.over, totalRuns: cumulative };
-  });
-
   const batters = Object.values(activeInnings.batters).filter((b) => b.balls > 0 || !b.isOut);
   const bowlers = Object.values(activeInnings.bowlers);
 
@@ -112,31 +127,31 @@ export function AnalyticsPage() {
         <div className="flex items-center gap-2.5 text-teal">
           <Activity className="h-5 w-5" aria-hidden="true" />
           <h1 className="font-display text-xl font-bold text-ink-primary">
-            Match Analytics & Pulse
+            Scorecard & Match Analytics
           </h1>
         </div>
 
         <div className="mt-4 grid gap-3 sm:grid-cols-4 tabular-nums">
-          <Panel elevated className="p-3.5">
-            <div className="text-[11px] font-medium text-ink-secondary">Recent Run Rate</div>
-            <div className="mt-1 font-display text-2xl font-extrabold text-boundary">
+          <Panel variant="pitch" className="p-3.5">
+            <div className="text-[11px] font-semibold text-ink-secondary">Recent Run Rate</div>
+            <div className="mt-1 font-display text-2xl font-extrabold text-green">
               {data.matchPulse.recentRunRate.toFixed(2)}
             </div>
           </Panel>
-          <Panel elevated className="p-3.5">
-            <div className="text-[11px] font-medium text-ink-secondary">Recent Boundaries</div>
+          <Panel variant="pitch" className="p-3.5">
+            <div className="text-[11px] font-semibold text-ink-secondary">Recent Boundaries</div>
             <div className="mt-1 font-display text-2xl font-extrabold text-teal">
               {data.matchPulse.recentBoundaries}
             </div>
           </Panel>
-          <Panel elevated className="p-3.5">
-            <div className="text-[11px] font-medium text-ink-secondary">Balls Remaining</div>
+          <Panel variant="pitch" className="p-3.5">
+            <div className="text-[11px] font-semibold text-ink-secondary">Balls Remaining</div>
             <div className="mt-1 font-display text-2xl font-extrabold text-ink-primary">
               {data.matchPulse.ballsRemaining}
             </div>
           </Panel>
-          <Panel elevated className="p-3.5">
-            <div className="text-[11px] font-medium text-ink-secondary">Required Run Rate</div>
+          <Panel variant="pitch" className="p-3.5">
+            <div className="text-[11px] font-semibold text-ink-secondary">Required Run Rate</div>
             <div className="mt-1 font-display text-2xl font-extrabold text-amber">
               {data.matchPulse.requiredRunRate !== null
                 ? data.matchPulse.requiredRunRate.toFixed(2)
@@ -152,9 +167,9 @@ export function AnalyticsPage() {
         </div>
 
         {data.matchPulse.winProbabilityEstimate && (
-          <Panel elevated className="mt-4 p-3.5">
+          <Panel variant="pitch" className="mt-4 p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
-              <span className="font-semibold text-boundary">
+              <span className="font-semibold text-green">
                 {activeInnings.battingTeam}:{' '}
                 {data.matchPulse.winProbabilityEstimate.battingTeamPct}%
               </span>
@@ -165,9 +180,9 @@ export function AnalyticsPage() {
                 Bowling: {data.matchPulse.winProbabilityEstimate.bowlingTeamPct}%
               </span>
             </div>
-            <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-stadium">
+            <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-canvas">
               <div
-                className="bg-boundary transition-all"
+                className="bg-green transition-all"
                 style={{ width: `${data.matchPulse.winProbabilityEstimate.battingTeamPct}%` }}
               />
             </div>
@@ -178,24 +193,25 @@ export function AnalyticsPage() {
       <div className="grid gap-5 lg:grid-cols-2">
         <Panel className="p-5">
           <div className="mb-3 flex items-center gap-2 text-sm font-bold text-ink-primary">
-            <BarChart3 className="h-4 w-4 text-boundary" aria-hidden="true" />
+            <BarChart3 className="h-4 w-4 text-green" aria-hidden="true" />
             <span>Runs by Recent Overs</span>
           </div>
           <div className="h-56" aria-label="Bar chart of runs scored by recent overs">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={overData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#263B31" />
-                <XAxis dataKey="over" stroke="#A9B8AE" fontSize={11} />
-                <YAxis stroke="#A9B8AE" fontSize={11} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+                <XAxis dataKey="over" stroke="var(--chart-axis)" fontSize={11} />
+                <YAxis stroke="var(--chart-axis)" fontSize={11} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#0D1E18',
-                    borderColor: '#263B31',
-                    color: '#F3F6EF',
+                    backgroundColor: 'var(--bg-card)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
                     fontSize: 12,
+                    borderRadius: '8px',
                   }}
                 />
-                <Bar dataKey="runs" fill="#C7F36B" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="runs" name="Runs" fill="var(--accent-green)" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -209,23 +225,25 @@ export function AnalyticsPage() {
           <div className="h-56" aria-label="Area chart of cumulative runs by over">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={progressionData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#263B31" />
-                <XAxis dataKey="over" stroke="#A9B8AE" fontSize={11} />
-                <YAxis stroke="#A9B8AE" fontSize={11} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+                <XAxis dataKey="over" stroke="var(--chart-axis)" fontSize={11} />
+                <YAxis stroke="var(--chart-axis)" fontSize={11} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#0D1E18',
-                    borderColor: '#263B31',
-                    color: '#F3F6EF',
+                    backgroundColor: 'var(--bg-card)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
                     fontSize: 12,
+                    borderRadius: '8px',
                   }}
                 />
                 <Area
                   type="monotone"
                   dataKey="totalRuns"
-                  stroke="#43D6B5"
-                  fill="#43D6B5"
-                  fillOpacity={0.16}
+                  name="Cumulative Runs"
+                  stroke="var(--accent-teal)"
+                  fill="var(--accent-teal)"
+                  fillOpacity={0.14}
                 />
               </AreaChart>
             </ResponsiveContainer>
@@ -234,63 +252,67 @@ export function AnalyticsPage() {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <Panel className="p-5">
+        <Panel className="overflow-hidden p-5">
           <h2 className="font-display text-base font-bold text-ink-primary">Batting Scorecard</h2>
-          <table className="mt-3 w-full text-left text-xs tabular-nums">
-            <thead className="border-b border-edge text-ink-secondary">
-              <tr>
-                <th className="py-2">Batter</th>
-                <th className="py-2 text-right">R</th>
-                <th className="py-2 text-right">B</th>
-                <th className="py-2 text-right">4s</th>
-                <th className="py-2 text-right">6s</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-edge">
-              {batters.map((b) => (
-                <tr key={b.name}>
-                  <td className="py-2 font-semibold text-ink-primary">
-                    {b.name} {!b.isOut && <span className="text-boundary">*</span>}
-                  </td>
-                  <td className="py-2 text-right font-bold text-ink-primary">{b.runs}</td>
-                  <td className="py-2 text-right text-ink-secondary">{b.balls}</td>
-                  <td className="py-2 text-right text-teal">{b.fours}</td>
-                  <td className="py-2 text-right text-boundary">{b.sixes}</td>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-left text-xs tabular-nums">
+              <thead className="border-b border-edge text-ink-secondary">
+                <tr>
+                  <th className="py-2">Batter</th>
+                  <th className="py-2 text-right">R</th>
+                  <th className="py-2 text-right">B</th>
+                  <th className="py-2 text-right">4s</th>
+                  <th className="py-2 text-right">6s</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-edge">
+                {batters.map((b) => (
+                  <tr key={b.name}>
+                    <td className="py-2 font-semibold text-ink-primary">
+                      {b.name} {!b.isOut && <span className="text-green">*</span>}
+                    </td>
+                    <td className="py-2 text-right font-bold text-ink-primary">{b.runs}</td>
+                    <td className="py-2 text-right text-ink-secondary">{b.balls}</td>
+                    <td className="py-2 text-right font-semibold text-teal">{b.fours}</td>
+                    <td className="py-2 text-right font-semibold text-green">{b.sixes}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </Panel>
 
-        <Panel className="p-5">
+        <Panel className="overflow-hidden p-5">
           <h2 className="font-display text-base font-bold text-ink-primary">Bowling Figures</h2>
-          <table className="mt-3 w-full text-left text-xs tabular-nums">
-            <thead className="border-b border-edge text-ink-secondary">
-              <tr>
-                <th className="py-2">Bowler</th>
-                <th className="py-2 text-right">O</th>
-                <th className="py-2 text-right">R</th>
-                <th className="py-2 text-right">W</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-edge">
-              {bowlers.map((b) => (
-                <tr key={b.name}>
-                  <td className="py-2 font-semibold text-ink-primary">{b.name}</td>
-                  <td className="py-2 text-right text-ink-secondary">
-                    {Math.floor(b.legalBalls / 6)}.{b.legalBalls % 6}
-                  </td>
-                  <td className="py-2 text-right text-ink-secondary">{b.runsConceded}</td>
-                  <td className="py-2 text-right font-bold text-coral">{b.wickets}</td>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-left text-xs tabular-nums">
+              <thead className="border-b border-edge text-ink-secondary">
+                <tr>
+                  <th className="py-2">Bowler</th>
+                  <th className="py-2 text-right">O</th>
+                  <th className="py-2 text-right">R</th>
+                  <th className="py-2 text-right">W</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-edge">
+                {bowlers.map((b) => (
+                  <tr key={b.name}>
+                    <td className="py-2 font-semibold text-ink-primary">{b.name}</td>
+                    <td className="py-2 text-right text-ink-secondary">
+                      {Math.floor(b.legalBalls / 6)}.{b.legalBalls % 6}
+                    </td>
+                    <td className="py-2 text-right text-ink-secondary">{b.runsConceded}</td>
+                    <td className="py-2 text-right font-bold text-red">{b.wickets}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </Panel>
       </div>
 
       {data.inningsSummaries.length > 0 && (
-        <Panel className="border-teal/30 p-5">
+        <Panel className="border-t-2 border-t-teal p-5">
           <div className="flex items-center gap-2 text-teal">
             <Sparkles className="h-5 w-5" aria-hidden="true" />
             <h2 className="font-display text-base font-bold text-ink-primary">
@@ -299,9 +321,9 @@ export function AnalyticsPage() {
           </div>
           <div className="mt-3 space-y-3">
             {data.inningsSummaries.map((s) => (
-              <Panel key={s.innings} elevated className="p-4">
+              <Panel key={s.innings} variant="pitch" className="p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-boundary tabular-nums">
+                  <span className="text-xs font-bold text-green tabular-nums">
                     Innings {s.innings}: {s.battingTeam} ({s.totalRuns}/{s.wickets} in {s.overs} ov)
                   </span>
                   <StatusPill tone="teal">{s.source}</StatusPill>
