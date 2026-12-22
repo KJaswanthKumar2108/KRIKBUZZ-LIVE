@@ -8,6 +8,13 @@
       "when": 1797858321206,
       "tag": "0000_handy_black_bolt",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797963126715,
+      "tag": "0001_clever_ser_duncan",
+      "breakpoints": true
     }
   ]
 }

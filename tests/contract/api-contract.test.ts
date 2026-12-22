@@ -98,4 +98,63 @@ describe('API Contract Tests', () => {
     expect(askRes.json().provenance).toBe('unsupported_question');
     expect(askRes.json().answer).toBeTypeOf('string');
   });
+
+  it('Smart Match Alerts endpoints enforce auth, validate payloads, and persist preferences', async () => {
+    const capRes = await app.inject({ method: 'GET', url: '/api/alerts/capability' });
+    expect(capRes.statusCode).toBe(200);
+    expect(typeof capRes.json().pushAvailable).toBe('boolean');
+    expect(capRes.json()).not.toHaveProperty('vapidPrivateKey');
+
+    const unauthPrefs = await app.inject({ method: 'GET', url: '/api/alerts/preferences' });
+    expect(unauthPrefs.statusCode).toBe(401);
+
+    const updatePrefs = await app.inject({
+      method: 'PUT',
+      url: '/api/alerts/preferences',
+      headers: { authorization: `Bearer ${fanToken}` },
+      payload: { wickets: true, fours: true, overs: false },
+    });
+    expect(updatePrefs.statusCode).toBe(200);
+    expect(updatePrefs.json().preferences.fours).toBe(true);
+
+    const subMatch = await app.inject({
+      method: 'POST',
+      url: '/api/matches/demo/alerts/subscribe',
+      headers: { authorization: `Bearer ${fanToken}` },
+    });
+    expect(subMatch.statusCode).toBe(201);
+    expect(subMatch.json().subscribed).toBe(true);
+
+    const badPushSub = await app.inject({
+      method: 'POST',
+      url: '/api/alerts/subscriptions',
+      headers: { authorization: `Bearer ${fanToken}` },
+      payload: { endpoint: 'invalid-url', keys: { p256dh: 'x', auth: 'y' } },
+    });
+    expect(badPushSub.statusCode).toBe(400);
+
+    const endpoint = `https://fcm.googleapis.com/fcm/send/test-${Date.now()}`;
+    const goodPushSub = await app.inject({
+      method: 'POST',
+      url: '/api/alerts/subscriptions',
+      headers: { authorization: `Bearer ${fanToken}` },
+      payload: {
+        endpoint,
+        keys: {
+          p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQ',
+          auth: 'tBHItJI5svbpez7KI4CCXg',
+        },
+      },
+    });
+    expect(goodPushSub.statusCode).toBe(201);
+
+    const delPushSub = await app.inject({
+      method: 'DELETE',
+      url: '/api/alerts/subscriptions',
+      headers: { authorization: `Bearer ${fanToken}` },
+      payload: { endpoint },
+    });
+    expect(delPushSub.statusCode).toBe(200);
+    expect(delPushSub.json().removed).toBe(true);
+  });
 });

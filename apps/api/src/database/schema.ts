@@ -229,3 +229,76 @@ export const inningsSummaries = pgTable(
   },
   (table) => [uniqueIndex('innings_summaries_match_innings_unique_idx').on(table.matchId, table.innings)]
 );
+
+export const notificationPreferences = pgTable('notification_preferences', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  enabled: boolean('enabled').notNull().default(true),
+  wickets: boolean('wickets').notNull().default(true),
+  sixes: boolean('sixes').notNull().default(true),
+  fours: boolean('fours').notNull().default(false),
+  milestones: boolean('milestones').notNull().default(true),
+  overs: boolean('overs').notNull().default(false),
+  inningsBreaks: boolean('innings_breaks').notNull().default(true),
+  matchResults: boolean('match_results').notNull().default(true),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const matchAlertSubscriptions = pgTable(
+  'match_alert_subscriptions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    matchId: text('match_id')
+      .notNull()
+      .references(() => matches.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('match_alert_subs_user_match_unique_idx').on(table.userId, table.matchId),
+    index('match_alert_subs_match_idx').on(table.matchId),
+  ]
+);
+
+export const pushSubscriptions = pgTable(
+  'push_subscriptions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    endpoint: text('endpoint').notNull(),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+    userAgent: text('user_agent'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('push_subscriptions_endpoint_unique_idx').on(table.endpoint),
+    index('push_subscriptions_user_idx').on(table.userId),
+  ]
+);
+
+export const alertDeliveries = pgTable(
+  'alert_deliveries',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    eventKey: text('event_key').notNull(),
+    matchId: text('match_id').notNull(),
+    ballSeq: integer('ball_seq').notNull(),
+    eventType: text('event_type').notNull(),
+    payload: jsonb('payload').notNull(),
+    sentCount: integer('sent_count').notNull().default(0),
+    failedCount: integer('failed_count').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('alert_deliveries_event_key_unique_idx').on(table.eventKey),
+    index('alert_deliveries_match_seq_idx').on(table.matchId, table.ballSeq),
+  ]
+);
+

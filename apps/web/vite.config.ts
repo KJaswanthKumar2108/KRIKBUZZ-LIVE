@@ -6,14 +6,17 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg'],
       manifest: {
         name: 'Krikbuzz Live',
         short_name: 'Krikbuzz',
         description: 'Every Ball. Every Fan. Every Insight. Real-time AI cricket match centre.',
-        theme_color: '#07130F',
-        background_color: '#07130F',
+        theme_color: '#0C1511',
+        background_color: '#0C1511',
         display: 'standalone',
         start_url: '/',
         icons: [
@@ -22,23 +25,6 @@ export default defineConfig({
             sizes: 'any',
             type: 'image/svg+xml',
             purpose: 'any maskable',
-          },
-        ],
-      },
-      workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        runtimeCaching: [
-          {
-            urlPattern: ({ url }) => url.pathname.startsWith('/api/matches') && !url.pathname.includes('/chat'),
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'krikbuzz-match-api',
-              networkTimeoutSeconds: 3,
-              expiration: {
-                maxEntries: 20,
-                maxAgeSeconds: 60 * 60,
-              },
-            },
           },
         ],
       },

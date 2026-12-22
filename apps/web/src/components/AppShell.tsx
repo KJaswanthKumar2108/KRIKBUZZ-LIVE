@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   Activity,
   BarChart3,
+  Bell,
   LogIn,
   LogOut,
   MessageSquare,
@@ -118,6 +119,18 @@ export function AppShell() {
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <ConnectionBadge />
+            <Link
+              to="/alerts"
+              title="Smart Match Alerts"
+              aria-label="Smart Match Alerts"
+              className={`inline-flex shrink-0 items-center justify-center rounded-lg border p-1.5 transition ${
+                location.pathname === '/alerts'
+                  ? 'border-green/40 bg-selected text-green'
+                  : 'border-edge bg-pitch text-ink-secondary hover:text-ink-primary'
+              }`}
+            >
+              <Bell className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
             <ThemeSwitcher />
             {user ? (
               <div className="flex items-center gap-2">

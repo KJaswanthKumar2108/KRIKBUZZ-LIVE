@@ -17,6 +17,7 @@ Krikbuzz Live separates **authoritative transactional state** (PostgreSQL + pure
 - **Moderated Fan Chat**: 5 messages / 10s rate limiting (Redis-backed with memory fallback) + hybrid deterministic & Groq LLM moderation (`HTTP 422` on abusive content).
 - **Asynchronous AI Commentary**: Bounded queue + worker concurrency; never blocks the live ball feed; deterministic templates on Groq outage.
 - **Grounded Ask the Match**: Controlled query registry + parameterised PostgreSQL queries; honest refusal (`insufficient_data` / `unsupported_question`) when data is unavailable.
+- **Smart Match Alerts (Web Push)**: Configurable VAPID Web Push alerts for wickets, sixes, fours, 50/100 milestones, over completions, innings breaks, and match results with PostgreSQL preference persistence and `alert_deliveries` idempotency.
 - **PWA & Offline Scorecard**: Workbox service worker + IndexedDB snapshot persistence with explicit `LIVE | RECONNECTING | CATCHING_UP | OFFLINE` states.
 
 ## Architecture Diagram

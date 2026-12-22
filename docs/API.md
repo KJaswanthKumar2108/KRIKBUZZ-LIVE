@@ -24,3 +24,12 @@
 - `POST /api/matches/:id/chat` (Bearer JWT) `{ text }` -> `201 Created` | `422 ModerationRejected` | `429 RateLimited`
 - `POST /api/matches/:id/ask` `{ question }` -> `200 OK` `{ answer, provenance, facts? }`
 - `GET /api/admin/diagnostics` (Admin Bearer JWT) -> `200 OK`
+
+## Smart Match Alerts & Web Push
+- `GET /api/alerts/capability` -> `200 OK` `{ pushAvailable, vapidPublicKey, reason? }`
+- `GET /api/alerts/preferences` (Bearer JWT) -> `200 OK` `{ preferences, subscribedMatchIds, subscriptionCount }`
+- `PUT /api/alerts/preferences` (Bearer JWT) `{ enabled?, wickets?, sixes?, fours?, milestones?, overs?, inningsBreaks?, matchResults? }` -> `200 OK` `{ preferences }`
+- `POST /api/matches/:id/alerts/subscribe` (Bearer JWT) -> `201 Created` `{ subscribed: true, matchId }`
+- `DELETE /api/matches/:id/alerts/subscribe` (Bearer JWT) -> `200 OK` `{ subscribed: false, matchId }`
+- `POST /api/alerts/subscriptions` (Bearer JWT) `{ endpoint, keys: { p256dh, auth }, userAgent? }` -> `201 Created`
+- `DELETE /api/alerts/subscriptions` (Bearer JWT) `{ endpoint }` -> `200 OK`

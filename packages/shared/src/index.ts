@@ -193,3 +193,63 @@ export function scorePrediction(
   }
   return { points: 0, isCorrect: false, isAdjacent: false, actualBucket };
 }
+
+// ============================================================================
+// Smart Match Alerts & Web Push Contracts
+// ============================================================================
+
+export const AlertEventTypeSchema = z.enum([
+  'wicket',
+  'six',
+  'four',
+  'fifty',
+  'hundred',
+  'over_complete',
+  'innings_break',
+  'match_complete',
+]);
+export type AlertEventType = z.infer<typeof AlertEventTypeSchema>;
+
+export const NotificationPreferencesSchema = z.object({
+  enabled: z.boolean().default(true),
+  wickets: z.boolean().default(true),
+  sixes: z.boolean().default(true),
+  fours: z.boolean().default(false),
+  milestones: z.boolean().default(true),
+  overs: z.boolean().default(false),
+  inningsBreaks: z.boolean().default(true),
+  matchResults: z.boolean().default(true),
+});
+export type NotificationPreferences = z.infer<typeof NotificationPreferencesSchema>;
+
+export const UpdateNotificationPreferencesSchema = NotificationPreferencesSchema.partial();
+export type UpdateNotificationPreferences = z.infer<typeof UpdateNotificationPreferencesSchema>;
+
+export const PushSubscriptionInputSchema = z.object({
+  endpoint: z.string().url('Valid push endpoint URL is required').max(2048),
+  expirationTime: z.number().nullable().optional(),
+  keys: z.object({
+    p256dh: z.string().min(10, 'p256dh key is required').max(512),
+    auth: z.string().min(8, 'auth key is required').max(256),
+  }),
+  userAgent: z.string().max(300).optional(),
+});
+export type PushSubscriptionInput = z.infer<typeof PushSubscriptionInputSchema>;
+
+export const DeletePushSubscriptionSchema = z.object({
+  endpoint: z.string().url('Valid push endpoint URL is required').max(2048),
+});
+export type DeletePushSubscriptionInput = z.infer<typeof DeletePushSubscriptionSchema>;
+
+export const AlertPushPayloadSchema = z.object({
+  eventId: z.string(),
+  eventType: AlertEventTypeSchema,
+  matchId: z.string(),
+  title: z.string(),
+  body: z.string(),
+  url: z.string(),
+  tag: z.string(),
+  timestamp: z.string(),
+});
+export type AlertPushPayload = z.infer<typeof AlertPushPayloadSchema>;
+

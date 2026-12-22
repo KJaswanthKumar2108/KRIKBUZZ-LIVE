@@ -33,6 +33,9 @@ const EnvSchema = z.object({
   SIMULATOR_INTERVAL_MS: z.coerce.number().int().min(200).max(3000).default(2500),
   GROQ_API_KEY: z.string().optional().default(''),
   GROQ_MODEL: z.string().default('llama-3.3-70b-versatile'),
+  VAPID_PUBLIC_KEY: z.string().optional().default(''),
+  VAPID_PRIVATE_KEY: z.string().optional().default(''),
+  VAPID_SUBJECT: z.string().default('mailto:alerts@krikbuzz.live'),
 });
 
 const parsed = EnvSchema.safeParse(process.env);
