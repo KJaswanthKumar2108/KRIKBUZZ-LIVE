@@ -34,17 +34,32 @@ export async function apiFetch<T>(
     reqHeaders.set('Authorization', `Bearer ${token}`);
   }
 
-  const res = await fetch(`${API_URL}${path}`, {
-    ...rest,
-    headers: reqHeaders,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      ...rest,
+      headers: reqHeaders,
+    });
+  } catch {
+    throw new ApiError(
+      0,
+      'NetworkError',
+      typeof navigator !== 'undefined' && !navigator.onLine
+        ? 'You are offline. Please check your internet connection.'
+        : 'Cannot reach the Krikbuzz Live API server. Please ensure the backend is running.'
+    );
+  }
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    const fallbackMessage =
+      res.status >= 500
+        ? 'Server error while processing your request. Please try again shortly.'
+        : `Request failed (HTTP ${res.status})`;
     throw new ApiError(
       res.status,
       data.error || 'RequestFailed',
-      data.message || `HTTP ${res.status}`,
+      data.message || fallbackMessage,
       data.details,
       data.retryAfterSeconds
     );

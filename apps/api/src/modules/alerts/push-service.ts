@@ -1,4 +1,4 @@
-import webpush from 'web-push';
+import * as webpush from 'web-push';
 import { eq, inArray } from 'drizzle-orm';
 import type { AlertPushPayload } from '@krikbuzz/shared';
 import type { AppliedDeliveryResult, MatchEngineState } from '@krikbuzz/cricket-engine';
