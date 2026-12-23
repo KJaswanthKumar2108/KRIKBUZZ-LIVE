@@ -20,14 +20,14 @@ import { ConnectionBadge, OfflineBanner } from './ConnectionBadge';
 import { ThemeSwitcher } from './ThemeSwitcher';
 
 const NAV_ITEMS = [
-  { to: '/match/demo', label: 'Match Centre', shortLabel: 'Live', icon: Activity },
-  { to: '/arena', label: 'Fan Arena', shortLabel: 'Arena', icon: Flame },
-  { to: '/predictions', label: 'Predictions', shortLabel: 'Predict', icon: Target },
+  { to: '/match/demo', label: 'Live', shortLabel: 'Live', icon: Activity },
+  { to: '/arena', label: 'Arena', shortLabel: 'Arena', icon: Flame },
+  { to: '/predictions', label: 'Predict', shortLabel: 'Predict', icon: Target },
   { to: '/fantasy', label: 'XI Studio', shortLabel: 'XI', icon: Users },
-  { to: '/leaderboard', label: 'Leaderboard', shortLabel: 'Ranks', icon: Trophy },
-  { to: '/chat', label: 'Fan Chat', shortLabel: 'Chat', icon: MessageSquare },
-  { to: '/ask', label: 'Ask Match', shortLabel: 'Ask AI', icon: Sparkles },
-  { to: '/analytics', label: 'Analytics', shortLabel: 'Stats', icon: BarChart3 },
+  { to: '/leaderboard', label: 'Ranks', shortLabel: 'Ranks', icon: Trophy },
+  { to: '/chat', label: 'Chat', shortLabel: 'Chat', icon: MessageSquare },
+  { to: '/companion', label: 'Companion', shortLabel: 'AI', icon: Sparkles },
+  { to: '/analytics', label: 'Stats', shortLabel: 'Stats', icon: BarChart3 },
 ];
 
 export function AppShell() {
@@ -84,7 +84,7 @@ export function AppShell() {
                     key={item.to}
                     to={item.to}
                     className={({ isActive }) =>
-                      `relative flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-[13px] font-medium transition-colors ${
+                      `relative flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium transition-colors xl:text-[13px] ${
                         isActive
                           ? 'bg-selected text-green font-semibold'
                           : 'text-ink-secondary hover:bg-pitch hover:text-ink-primary'

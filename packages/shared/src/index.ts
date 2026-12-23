@@ -535,5 +535,121 @@ export const ReviewReportRequestSchema = z.object({
 });
 export type ReviewReportRequest = z.infer<typeof ReviewReportRequestSchema>;
 
+// ============================================================================
+// Krikbuzz AI Match Companion Contracts
+// ============================================================================
+
+export const CompanionHistoryTurnSchema = z.object({
+  role: z.enum(['user', 'assistant']),
+  content: z.string().trim().min(1).max(1000),
+});
+
+export const CompanionAskRequestSchema = z.object({
+  question: z
+    .string()
+    .trim()
+    .min(3, 'Question must be at least 3 characters')
+    .max(400, 'Question must be 400 characters or fewer'),
+  history: z.array(CompanionHistoryTurnSchema).max(6).optional().default([]),
+});
+export type CompanionAskRequest = z.infer<typeof CompanionAskRequestSchema>;
+
+export const CompanionContextSchema = z.object({
+  matchId: z.string(),
+  matchName: z.string(),
+  status: z.string(),
+  isDemo: z.boolean(),
+  innings: z.number().int(),
+  battingTeam: z.string(),
+  bowlingTeam: z.string(),
+  totalRuns: z.number().int(),
+  wickets: z.number().int(),
+  overs: z.string(),
+  legalBalls: z.number().int(),
+  ballsRemaining: z.number().int(),
+  wicketsRemaining: z.number().int(),
+  currentRunRate: z.number(),
+  target: z.number().int().nullable(),
+  runsRequired: z.number().int().nullable(),
+  requiredRunRate: z.number().nullable(),
+  striker: z.string(),
+  nonStriker: z.string(),
+  currentBowler: z.string(),
+  partnership: z.object({
+    runs: z.number().int(),
+    balls: z.number().int(),
+    batter1: z.string(),
+    batter2: z.string(),
+  }),
+  recentDeliveries: z.array(
+    z.object({
+      seq: z.number().int(),
+      over: z.number().int(),
+      ballInOver: z.number().int(),
+      batter: z.string(),
+      bowler: z.string(),
+      runsBat: z.number().int(),
+      extras: z.number().int(),
+      totalRuns: z.number().int(),
+      isWicket: z.boolean(),
+      wicketType: z.string(),
+    })
+  ),
+  topBatters: z.array(
+    z.object({
+      name: z.string(),
+      runs: z.number().int(),
+      balls: z.number().int(),
+      fours: z.number().int(),
+      sixes: z.number().int(),
+      isOut: z.boolean(),
+    })
+  ),
+  topBowlers: z.array(
+    z.object({
+      name: z.string(),
+      overs: z.string(),
+      runsConceded: z.number().int(),
+      wickets: z.number().int(),
+    })
+  ),
+  matchPulse: MatchPulseSnapshotSchema,
+  suggestedQuestions: z.array(z.string()),
+});
+export type CompanionContext = z.infer<typeof CompanionContextSchema>;
+
+export const CompanionStructuredSectionsSchema = z.object({
+  explanation: z.string(),
+  supportingFacts: z.array(z.string()),
+  recentEvents: z.array(z.string()),
+  outlook: z.string(),
+});
+
+export const CompanionAskResponseSchema = z.object({
+  answer: z.string(),
+  provenance: z.enum([
+    'verified_match_data',
+    'insufficient_data',
+    'unsupported_question',
+    'provider_unavailable',
+  ]),
+  sections: CompanionStructuredSectionsSchema.optional(),
+  isAiGenerated: z.boolean(),
+  disclaimer: z.string(),
+});
+export type CompanionAskResponse = z.infer<typeof CompanionAskResponseSchema>;
+
+export const CompanionSummaryResponseSchema = z.object({
+  summary: z.string(),
+  phases: z.array(z.string()),
+  turningPoints: z.array(z.string()),
+  bowlingHighlights: z.array(z.string()),
+  situation: z.string(),
+  provenance: z.enum(['verified_match_data', 'insufficient_data', 'provider_unavailable']),
+  isAiGenerated: z.boolean(),
+});
+export type CompanionSummaryResponse = z.infer<typeof CompanionSummaryResponseSchema>;
+
+
 
 

@@ -18,6 +18,8 @@ Krikbuzz Live separates **authoritative transactional state** (PostgreSQL + pure
 - **Asynchronous AI Commentary**: Bounded queue + worker concurrency; never blocks the live ball feed; deterministic templates on Groq outage.
 - **Grounded Ask the Match**: Controlled query registry + parameterised PostgreSQL queries; honest refusal (`insufficient_data` / `unsupported_question`) when data is unavailable.
 - **Smart Match Alerts (Web Push)**: Configurable VAPID Web Push alerts for wickets, sixes, fours, 50/100 milestones, over completions, innings breaks, and match results with PostgreSQL preference persistence and `alert_deliveries` idempotency.
+- **Krikbuzz AI Match Companion**: Context-aware tactical Q&A and match summaries grounded strictly in live PostgreSQL state and MatchPulse AI ([docs/AI_MATCH_COMPANION.md](docs/AI_MATCH_COMPANION.md)).
+- **Krikbuzz XI Studio & Fan Arena**: Validated fantasy XI builder ([docs/XI_STUDIO.md](docs/XI_STUDIO.md)) and real-time Fan Arena with reactions, polls, badges, and unified leaderboard ([docs/FAN_ARENA.md](docs/FAN_ARENA.md)).
 - **PWA & Offline Scorecard**: Workbox service worker + IndexedDB snapshot persistence with explicit `LIVE | RECONNECTING | CATCHING_UP | OFFLINE` states.
 
 ## Architecture Diagram

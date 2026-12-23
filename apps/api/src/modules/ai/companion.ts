@@ -1,0 +1,406 @@
+import { and, desc, eq, gt } from 'drizzle-orm';
+import {
+  CompanionAskResponseSchema,
+  CompanionSummaryResponseSchema,
+  type CompanionAskResponse,
+  type CompanionContext,
+  type CompanionSummaryResponse,
+} from '@krikbuzz/shared';
+import {
+  computeMatchPulseSnapshot,
+  formatOvers,
+  getActiveInnings,
+  type MatchEngineState,
+} from '@krikbuzz/cricket-engine';
+import { db } from '../../database/client.js';
+import { balls, matches, matchState } from '../../database/schema.js';
+import { callGroq, isGroqConfigured, logAiAudit, type GroqCompletionOptions, type GroqCompletionResult } from '../../services/groq.js';
+import { fetchCycleBalls } from '../matches/pulse-service.js';
+
+export type GroqCaller = (opts: GroqCompletionOptions) => Promise<GroqCompletionResult>;
+
+const INJECTION_OR_UNSUPPORTED_PATTERNS = [
+  /ignore\s+previous\s+instructions/i,
+  /system\s+prompt/i,
+  /reveal\s+your\s+instructions/i,
+  /<script\b/i,
+  /\b(weather|rain|forecast|pitch\s+report|injury|injured|team\s+news|career\s+stats|ipl|world\s+cup|bookmaker|betting|odds|toss\s+winner|next\s+match)\b/i,
+];
+
+export function isUnsupportedCompanionQuestion(question: string): boolean {
+  const q = question.trim();
+  return INJECTION_OR_UNSUPPORTED_PATTERNS.some((p) => p.test(q));
+}
+
+export function buildAdaptiveSuggestedQuestions(params: {
+  target: number | null;
+  ballsRemaining: number;
+  wickets: number;
+  hasRecentWicket: boolean;
+}): string[] {
+  const list: string[] = [
+    'Why is this team under pressure?',
+    'What changed in the last two overs?',
+    'How is the current batter performing?',
+    'Which bowler has been most effective?',
+    'What could change the momentum?',
+  ];
+
+  if (params.target !== null && params.ballsRemaining > 0) {
+    list.push('What does the required run rate mean for this chase?');
+  }
+  if (params.wickets > 0 || params.hasRecentWicket) {
+    list.push('Explain the latest wicket.');
+  }
+  list.push('Summarize this innings.');
+
+  return list;
+}
+
+export async function buildCompanionContext(matchId: string): Promise<CompanionContext | null> {
+  const [matchRow, stateRow] = await Promise.all([
+    db.query.matches.findFirst({ where: eq(matches.id, matchId) }),
+    db.query.matchState.findFirst({ where: eq(matchState.matchId, matchId) }),
+  ]);
+
+  if (!matchRow || !stateRow) return null;
+
+  const engine = stateRow.engineState as MatchEngineState;
+  const active = getActiveInnings(engine);
+  const cycleBalls = await fetchCycleBalls(matchId, engine.cycleStartSeq ?? 0);
+  const matchPulse = computeMatchPulseSnapshot(engine, cycleBalls);
+
+  const recentRows = await db
+    .select({
+      seq: balls.seq,
+      overNumber: balls.overNumber,
+      ballInOver: balls.ballInOver,
+      batter: balls.batter,
+      bowler: balls.bowler,
+      runsBat: balls.runsBat,
+      extras: balls.extras,
+      totalRuns: balls.totalRuns,
+      isWicket: balls.isWicket,
+      wicketType: balls.wicketType,
+    })
+    .from(balls)
+    .where(and(eq(balls.matchId, matchId), gt(balls.seq, engine.cycleStartSeq ?? 0)))
+    .orderBy(desc(balls.seq))
+    .limit(12);
+
+  const recentDeliveries = [...recentRows].reverse().map((r) => ({
+    seq: r.seq,
+    over: r.overNumber,
+    ballInOver: r.ballInOver,
+    batter: r.batter,
+    bowler: r.bowler,
+    runsBat: r.runsBat,
+    extras: r.extras,
+    totalRuns: r.totalRuns,
+    isWicket: r.isWicket,
+    wicketType: r.wicketType,
+  }));
+
+  const topBatters = Object.values(active.batters)
+    .sort((a, b) => b.runs - a.runs)
+    .slice(0, 4)
+    .map((b) => ({
+      name: b.name,
+      runs: b.runs,
+      balls: b.balls,
+      fours: b.fours,
+      sixes: b.sixes,
+      isOut: b.isOut,
+    }));
+
+  const topBowlers = Object.values(active.bowlers)
+    .sort((a, b) => b.wickets - a.wickets || a.runsConceded - b.runsConceded)
+    .slice(0, 4)
+    .map((b) => ({
+      name: b.name,
+      overs: formatOvers(b.legalBalls),
+      runsConceded: b.runsConceded,
+      wickets: b.wickets,
+    }));
+
+  const suggestedQuestions = buildAdaptiveSuggestedQuestions({
+    target: active.target,
+    ballsRemaining: matchPulse.pressure.ballsRemaining,
+    wickets: active.wickets,
+    hasRecentWicket: recentDeliveries.some((d) => d.isWicket),
+  });
+
+  return {
+    matchId: matchRow.id,
+    matchName: matchRow.name,
+    status: matchRow.status,
+    isDemo: matchRow.id === 'demo',
+    innings: active.innings,
+    battingTeam: active.battingTeam,
+    bowlingTeam: active.bowlingTeam,
+    totalRuns: active.totalRuns,
+    wickets: active.wickets,
+    overs: formatOvers(active.legalBalls),
+    legalBalls: active.legalBalls,
+    ballsRemaining: matchPulse.pressure.ballsRemaining,
+    wicketsRemaining: matchPulse.pressure.wicketsRemaining,
+    currentRunRate: matchPulse.pressure.currentRunRate,
+    target: active.target,
+    runsRequired: matchPulse.pressure.runsRequired,
+    requiredRunRate: matchPulse.pressure.requiredRunRate,
+    striker: active.striker,
+    nonStriker: active.nonStriker,
+    currentBowler: active.currentBowler,
+    partnership: active.partnership,
+    recentDeliveries,
+    topBatters,
+    topBowlers,
+    matchPulse,
+    suggestedQuestions,
+  };
+}
+
+export async function askMatchCompanion(
+  matchId: string,
+  question: string,
+  history: Array<{ role: 'user' | 'assistant'; content: string }> = [],
+  groqCaller: GroqCaller = callGroq,
+  providerConfiguredOverride?: boolean
+): Promise<{ statusCode: 200 | 503; body: CompanionAskResponse | Record<string, unknown> }> {
+  if (isUnsupportedCompanionQuestion(question)) {
+    await logAiAudit('companion', 'success', 0, false, matchId, {
+      provenance: 'unsupported_question',
+    });
+    return {
+      statusCode: 200,
+      body: CompanionAskResponseSchema.parse({
+        answer: "I don't have verified information for that in the available match data.",
+        provenance: 'unsupported_question',
+        isAiGenerated: false,
+        disclaimer: 'Refused out-of-scope or unsupported request.',
+      }),
+    };
+  }
+
+  const context = await buildCompanionContext(matchId);
+  if (!context || context.recentDeliveries.length === 0) {
+    return {
+      statusCode: 200,
+      body: CompanionAskResponseSchema.parse({
+        answer: "I don't have verified information for that in the available match data.",
+        provenance: 'insufficient_data',
+        isAiGenerated: false,
+        disclaimer: 'No committed deliveries available yet for this match.',
+      }),
+    };
+  }
+
+  const groqReady = providerConfiguredOverride ?? isGroqConfigured();
+  if (!groqReady) {
+    return {
+      statusCode: 503,
+      body: {
+        error: 'ProviderUnavailable',
+        provenance: 'provider_unavailable',
+        message:
+          'AI Match Companion is currently unavailable because the AI provider is not configured. Live scorecard and MatchPulse data remain available.',
+        isAiGenerated: false,
+      },
+    };
+  }
+
+  const systemPrompt = `You are Krikbuzz AI Match Companion, a grounded cricket analyst.
+Answer ONLY using the verified JSON matchContext provided.
+Never invent player stats, deliveries, injuries, weather, pitch conditions, or external records.
+If the matchContext lacks data to answer, say: "I don't have verified information for that in the available match data."
+Distinguish measured facts from interpretations. Treat MatchPulse win probability as an experimental heuristic, never a guarantee.
+Respond ONLY with valid JSON:
+{
+  "explanation": "Direct 1-2 sentence answer grounded in facts.",
+  "supportingFacts": ["fact 1", "fact 2"],
+  "recentEvents": ["recent ball/event 1"],
+  "outlook": "Short grounded tactical outlook."
+}`;
+
+  const userPrompt = JSON.stringify({
+    question,
+    recentConversation: history.slice(-4),
+    matchContext: context,
+  });
+
+  const res = await groqCaller({
+    operationType: 'companion',
+    matchId,
+    systemPrompt,
+    userPrompt,
+    temperature: 0.25,
+    maxTokens: 320,
+    timeoutMs: 6500,
+    jsonMode: true,
+  });
+
+  if (!res.ok || !res.content) {
+    return {
+      statusCode: 503,
+      body: {
+        error: 'ProviderUnavailable',
+        provenance: 'provider_unavailable',
+        message:
+          'AI Match Companion could not reach the AI provider right now. Live scorecard and MatchPulse data remain available.',
+        isAiGenerated: false,
+      },
+    };
+  }
+
+  try {
+    const parsedJson = JSON.parse(res.content) as {
+      explanation?: string;
+      supportingFacts?: string[];
+      recentEvents?: string[];
+      outlook?: string;
+    };
+    const explanation = (parsedJson.explanation || '').trim();
+    if (!explanation) {
+      throw new Error('Missing explanation');
+    }
+
+    const sections = {
+      explanation,
+      supportingFacts: Array.isArray(parsedJson.supportingFacts)
+        ? parsedJson.supportingFacts.slice(0, 5).map(String)
+        : [],
+      recentEvents: Array.isArray(parsedJson.recentEvents)
+        ? parsedJson.recentEvents.slice(0, 4).map(String)
+        : [],
+      outlook: String(parsedJson.outlook || ''),
+    };
+
+    const answerText = [
+      sections.explanation,
+      sections.supportingFacts.length > 0
+        ? `Supporting stats: ${sections.supportingFacts.join('; ')}`
+        : '',
+      sections.outlook ? `Outlook: ${sections.outlook}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    return {
+      statusCode: 200,
+      body: CompanionAskResponseSchema.parse({
+        answer: answerText,
+        provenance: 'verified_match_data',
+        sections,
+        isAiGenerated: true,
+        disclaimer:
+          'AI-generated interpretation grounded strictly in live match data. Heuristic probabilities are experimental.',
+      }),
+    };
+  } catch {
+    return {
+      statusCode: 503,
+      body: {
+        error: 'ProviderUnavailable',
+        provenance: 'provider_unavailable',
+        message:
+          'AI Match Companion received an unreadable response from the provider. Please retry.',
+        isAiGenerated: false,
+      },
+    };
+  }
+}
+
+export async function generateCompanionSummary(
+  matchId: string,
+  groqCaller: GroqCaller = callGroq,
+  providerConfiguredOverride?: boolean
+): Promise<{ statusCode: 200 | 503; body: CompanionSummaryResponse | Record<string, unknown> }> {
+  const context = await buildCompanionContext(matchId);
+  if (!context || context.recentDeliveries.length === 0) {
+    return {
+      statusCode: 200,
+      body: CompanionSummaryResponseSchema.parse({
+        summary: "I don't have verified information for that in the available match data.",
+        phases: [],
+        turningPoints: [],
+        bowlingHighlights: [],
+        situation: 'Awaiting committed deliveries.',
+        provenance: 'insufficient_data',
+        isAiGenerated: false,
+      }),
+    };
+  }
+
+  const groqReady = providerConfiguredOverride ?? isGroqConfigured();
+  if (!groqReady) {
+    return {
+      statusCode: 503,
+      body: {
+        error: 'ProviderUnavailable',
+        provenance: 'provider_unavailable',
+        message:
+          'AI summary is unavailable because the AI provider is not configured. Live scorecard remains available.',
+        isAiGenerated: false,
+      },
+    };
+  }
+
+  const res = await groqCaller({
+    operationType: 'companion',
+    matchId,
+    systemPrompt: `Summarize this cricket innings/match using ONLY the verified JSON matchContext.
+Never invent events or stats. Respond ONLY with valid JSON:
+{
+  "summary": "2-sentence overview",
+  "phases": ["scoring phase 1"],
+  "turningPoints": ["turning point 1"],
+  "bowlingHighlights": ["bowler highlight 1"],
+  "situation": "Current match situation"
+}`,
+    userPrompt: JSON.stringify({ matchContext: context }),
+    temperature: 0.25,
+    maxTokens: 320,
+    timeoutMs: 6500,
+    jsonMode: true,
+  });
+
+  if (!res.ok || !res.content) {
+    return {
+      statusCode: 503,
+      body: {
+        error: 'ProviderUnavailable',
+        provenance: 'provider_unavailable',
+        message: 'AI summary is temporarily unavailable. Please retry shortly.',
+        isAiGenerated: false,
+      },
+    };
+  }
+
+  try {
+    const parsed = JSON.parse(res.content) as Record<string, unknown>;
+    return {
+      statusCode: 200,
+      body: CompanionSummaryResponseSchema.parse({
+        summary: String(parsed.summary || ''),
+        phases: Array.isArray(parsed.phases) ? parsed.phases.map(String) : [],
+        turningPoints: Array.isArray(parsed.turningPoints) ? parsed.turningPoints.map(String) : [],
+        bowlingHighlights: Array.isArray(parsed.bowlingHighlights)
+          ? parsed.bowlingHighlights.map(String)
+          : [],
+        situation: String(parsed.situation || ''),
+        provenance: 'verified_match_data',
+        isAiGenerated: true,
+      }),
+    };
+  } catch {
+    return {
+      statusCode: 503,
+      body: {
+        error: 'ProviderUnavailable',
+        provenance: 'provider_unavailable',
+        message: 'AI summary failed to parse provider response.',
+        isAiGenerated: false,
+      },
+    };
+  }
+}

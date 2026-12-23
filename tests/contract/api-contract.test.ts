@@ -407,4 +407,43 @@ describe('API Contract Tests', () => {
     });
     expect(repListFan.statusCode).toBe(403);
   });
+
+  it('AI Match Companion endpoints enforce auth, validation, refusal, and honest provider status', async () => {
+    const ctxRes = await app.inject({
+      method: 'GET',
+      url: '/api/matches/demo/companion/context',
+    });
+    expect(ctxRes.statusCode).toBe(200);
+    expect(ctxRes.json().context.matchId).toBe('demo');
+
+    const missingCtx = await app.inject({
+      method: 'GET',
+      url: '/api/matches/nonexistent/companion/context',
+    });
+    expect(missingCtx.statusCode).toBe(404);
+
+    const unauthAsk = await app.inject({
+      method: 'POST',
+      url: '/api/matches/demo/companion/ask',
+      payload: { question: 'Why is this team under pressure?' },
+    });
+    expect(unauthAsk.statusCode).toBe(401);
+
+    const invalidAsk = await app.inject({
+      method: 'POST',
+      url: '/api/matches/demo/companion/ask',
+      headers: { authorization: `Bearer ${fanToken}` },
+      payload: { question: 'hi' },
+    });
+    expect(invalidAsk.statusCode).toBe(400);
+
+    const unsupportedAsk = await app.inject({
+      method: 'POST',
+      url: '/api/matches/demo/companion/ask',
+      headers: { authorization: `Bearer ${fanToken}` },
+      payload: { question: 'What is the weather forecast tomorrow?' },
+    });
+    expect(unsupportedAsk.statusCode).toBe(200);
+    expect(unsupportedAsk.json().provenance).toBe('unsupported_question');
+  });
 });

@@ -294,11 +294,11 @@ export function LiveMatchPage() {
             Predict Next Over
           </Link>
           <Link
-            to="/ask"
+            to="/companion"
             className="inline-flex items-center gap-1.5 rounded-lg border border-edge bg-card px-3 py-1.5 font-semibold text-ink-primary transition hover:border-teal/50"
           >
             <Sparkles className="h-3.5 w-3.5 text-teal" aria-hidden="true" />
-            Ask the Match
+            AI Companion
           </Link>
           <Link
             to="/chat"

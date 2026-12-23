@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, HelpCircle, Loader2, Send, Sparkles } from 'lucide-react';
 import type { AskMatchResponse } from '@krikbuzz/shared';
 import { ApiError, apiFetch } from '../lib/api';
@@ -58,11 +59,19 @@ export function AskMatchPage() {
   return (
     <div className="space-y-5">
       <Panel className="border-t-2 border-t-teal p-5">
-        <div className="flex items-center gap-2.5 text-teal">
-          <Sparkles className="h-5 w-5" aria-hidden="true" />
-          <h1 className="font-display text-xl font-bold text-ink-primary">
-            Ask the Match — Cricket Analyst
-          </h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 text-teal">
+            <Sparkles className="h-5 w-5" aria-hidden="true" />
+            <h1 className="font-display text-xl font-bold text-ink-primary">
+              Ask the Match — Quick Fact Lookup
+            </h1>
+          </div>
+          <Link
+            to="/companion"
+            className="rounded-lg bg-teal px-3 py-1.5 text-xs font-bold text-teal-fg hover:opacity-90"
+          >
+            Open AI Match Companion →
+          </Link>
         </div>
         <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
           Grounded AI assistant backed by parameterised PostgreSQL match queries. Out-of-scope or

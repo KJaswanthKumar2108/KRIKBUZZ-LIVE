@@ -4,7 +4,7 @@ import { aiAuditLogs } from '../database/schema.js';
 import { logger } from '../utils/logger.js';
 
 export interface GroqCompletionOptions {
-  operationType: 'commentary' | 'moderation' | 'ask_match' | 'innings_summary';
+  operationType: 'commentary' | 'moderation' | 'ask_match' | 'innings_summary' | 'companion';
   matchId?: string;
   systemPrompt: string;
   userPrompt: string;

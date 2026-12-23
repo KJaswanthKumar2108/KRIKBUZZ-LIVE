@@ -8,6 +8,7 @@ import { PredictionsPage } from './pages/PredictionsPage';
 import { LeaderboardPage } from './pages/LeaderboardPage';
 import { FanChatPage } from './pages/FanChatPage';
 import { AskMatchPage } from './pages/AskMatchPage';
+import { CompanionPage } from './pages/CompanionPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { AlertsPage } from './pages/AlertsPage';
 import { FantasyPage } from './pages/FantasyPage';
@@ -37,6 +38,7 @@ export function App() {
             <Route path="/leaderboard" element={<LeaderboardPage />} />
             <Route path="/chat" element={<FanChatPage />} />
             <Route path="/ask" element={<AskMatchPage />} />
+            <Route path="/companion" element={<CompanionPage />} />
             <Route path="/analytics" element={<AnalyticsPage />} />
             <Route path="/fantasy" element={<FantasyPage />} />
             <Route path="/arena" element={<ArenaPage />} />
