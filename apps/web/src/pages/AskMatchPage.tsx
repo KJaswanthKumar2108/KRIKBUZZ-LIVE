@@ -110,7 +110,7 @@ export function AskMatchPage() {
           <button
             type="submit"
             disabled={askMutation.isPending || question.trim().length < 3}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal px-4 py-2.5 text-sm font-bold text-teal-fg transition hover:opacity-90 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-teal px-4 py-2.5 text-sm font-bold text-teal-fg transition hover:opacity-90 active:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-not-allowed disabled:border disabled:border-edge disabled:bg-pitch disabled:text-ink-secondary disabled:opacity-100"
           >
             {askMutation.isPending ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />

@@ -263,7 +263,7 @@ export function CompanionPage() {
                       type="button"
                       disabled={!token || askMutation.isPending}
                       onClick={() => handleSubmit(q)}
-                      className="rounded-full border border-edge bg-pitch px-3 py-1.5 text-xs font-medium text-ink-secondary transition hover:border-teal/50 hover:text-ink-primary disabled:opacity-50"
+                      className="rounded-full border border-edge bg-pitch px-3 py-1.5 text-xs font-medium text-ink-primary transition hover:border-teal/50 hover:bg-selected focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal disabled:cursor-not-allowed disabled:text-ink-secondary disabled:hover:border-edge disabled:hover:bg-pitch"
                     >
                       {q}
                     </button>
@@ -303,7 +303,7 @@ export function CompanionPage() {
                 <button
                   type="submit"
                   disabled={askMutation.isPending || question.trim().length < 3}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal px-4 py-2.5 text-sm font-bold text-teal-fg transition hover:opacity-90 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal px-4 py-2.5 text-sm font-bold text-teal-fg transition hover:opacity-90 active:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-not-allowed disabled:border disabled:border-edge disabled:bg-pitch disabled:text-ink-secondary disabled:opacity-100"
                 >
                   {askMutation.isPending ? (
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -454,7 +454,7 @@ export function CompanionPage() {
               type="button"
               disabled={!token || summaryMutation.isPending}
               onClick={() => summaryMutation.mutate()}
-              className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-green px-4 py-2.5 text-xs font-bold text-green-fg transition hover:opacity-90 disabled:opacity-50"
+              className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-green px-4 py-2.5 text-xs font-bold text-green-fg transition hover:opacity-90 active:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-not-allowed disabled:border disabled:border-edge disabled:bg-pitch disabled:text-ink-secondary disabled:opacity-100"
             >
               {summaryMutation.isPending && (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />

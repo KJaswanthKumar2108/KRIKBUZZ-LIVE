@@ -25,6 +25,8 @@ async function runLoadTest() {
 
   const clients = [];
   const latencies = [];
+  const steadyStateLatencies = [];
+  const startedAt = Date.now();
   let duplicateCount = 0;
   let missingCount = 0;
 
@@ -56,8 +58,12 @@ async function runLoadTest() {
           state.lastSeq = msg.seq;
 
           if (msg.ball?.committedAt) {
-            const lat = Math.max(0, Date.now() - new Date(msg.ball.committedAt).getTime());
+            const now = Date.now();
+            const lat = Math.max(0, now - new Date(msg.ball.committedAt).getTime());
             latencies.push(lat);
+            if (now - startedAt > 2000) {
+              steadyStateLatencies.push(lat);
+            }
           }
         }
       } catch {
@@ -109,12 +115,14 @@ async function runLoadTest() {
   }
 
   const sortedLatencies = [...latencies].sort((a, b) => a - b);
+  const sortedSteadyLatencies = [...steadyStateLatencies].sort((a, b) => a - b);
   const report = {
     timestamp: new Date().toISOString(),
     clientCount: CLIENT_COUNT,
     durationMs: DURATION_MS,
     startSeq,
     totalBallEventsReceived: latencies.length,
+    steadyStateEventsReceived: steadyStateLatencies.length,
     duplicateCount,
     missingCount,
     reconnectReplayVerified: reconnectTargets.every((c) => c.seqs.length > 0),
@@ -123,6 +131,12 @@ async function runLoadTest() {
       p95: percentile(sortedLatencies, 95),
       p99: percentile(sortedLatencies, 99),
       max: sortedLatencies[sortedLatencies.length - 1] ?? 0,
+    },
+    steadyStateLatencyMs: {
+      p50: percentile(sortedSteadyLatencies, 50),
+      p95: percentile(sortedSteadyLatencies, 95),
+      p99: percentile(sortedSteadyLatencies, 99),
+      max: sortedSteadyLatencies[sortedSteadyLatencies.length - 1] ?? 0,
     },
   };
 
