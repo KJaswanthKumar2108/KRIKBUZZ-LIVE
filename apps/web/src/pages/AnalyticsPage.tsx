@@ -6,12 +6,14 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-import { Activity, BarChart3, Sparkles } from 'lucide-react';
+import { Activity, BarChart3, Flame, Sparkles, TrendingUp } from 'lucide-react';
+import type { MatchPulseSnapshot } from '@krikbuzz/shared';
 import { apiFetch } from '../lib/api';
 import { Panel, SkeletonBlock, StatusPill } from '../components/ui';
 
@@ -58,21 +60,7 @@ interface AnalyticsMatchResponse {
     highlights: string[];
     source: string;
   }>;
-  matchPulse: {
-    recentRuns: number;
-    recentWickets: number;
-    recentBoundaries: number;
-    recentRunRate: number;
-    currentRunRate: number;
-    requiredRunRate: number | null;
-    ballsRemaining: number;
-    observations: string[];
-    winProbabilityEstimate: {
-      battingTeamPct: number;
-      bowlingTeamPct: number;
-      label: string;
-    } | null;
-  };
+  matchPulse: MatchPulseSnapshot;
 }
 
 export function AnalyticsPage() {
@@ -189,6 +177,124 @@ export function AnalyticsPage() {
           </Panel>
         )}
       </Panel>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Panel className="p-5">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-bold text-ink-primary">
+              <TrendingUp className="h-4 w-4 text-green" aria-hidden="true" />
+              <span>Win Probability History</span>
+            </div>
+            <span className="text-[11px] text-ink-secondary">
+              {data.matchPulse.winProbability.battingTeam} %
+            </span>
+          </div>
+          <div className="h-56" aria-label="Area chart of win probability history">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={data.matchPulse.timeline}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+                <XAxis dataKey="overLabel" stroke="var(--chart-axis)" fontSize={11} />
+                <YAxis domain={[0, 100]} stroke="var(--chart-axis)" fontSize={11} />
+                <ReferenceLine y={50} stroke="var(--border-subtle)" strokeDasharray="3 3" />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: 'var(--bg-card)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                    fontSize: 12,
+                    borderRadius: '8px',
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="battingTeamPct"
+                  name={`${data.matchPulse.winProbability.battingTeam} Win %`}
+                  stroke="var(--accent-green)"
+                  fill="var(--accent-green)"
+                  fillOpacity={0.16}
+                  isAnimationActive={false}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </Panel>
+
+        <Panel className="p-5">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-bold text-ink-primary">
+              <Activity className="h-4 w-4 text-teal" aria-hidden="true" />
+              <span>Momentum Timeline</span>
+            </div>
+            {data.matchPulse.highestSwing && (
+              <span className="text-[11px] font-semibold text-amber tabular-nums">
+                Max swing: {data.matchPulse.highestSwing.delta >= 0 ? '+' : ''}
+                {data.matchPulse.highestSwing.delta}% ({data.matchPulse.highestSwing.overLabel})
+              </span>
+            )}
+          </div>
+          <div className="h-56" aria-label="Area chart of match momentum timeline">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={data.matchPulse.timeline}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+                <XAxis dataKey="overLabel" stroke="var(--chart-axis)" fontSize={11} />
+                <YAxis domain={[-100, 100]} stroke="var(--chart-axis)" fontSize={11} />
+                <ReferenceLine y={0} stroke="var(--border-subtle)" strokeWidth={1.5} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: 'var(--bg-card)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                    fontSize: 12,
+                    borderRadius: '8px',
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="momentumScore"
+                  name="Momentum (-100 to +100)"
+                  stroke="var(--accent-teal)"
+                  fill="var(--accent-teal)"
+                  fillOpacity={0.16}
+                  isAnimationActive={false}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </Panel>
+      </div>
+
+      {(data.matchPulse.highestSwing || data.matchPulse.keyMoments.length > 0) && (
+        <Panel className="p-5">
+          <div className="flex items-center gap-2 text-sm font-bold text-ink-primary">
+            <Flame className="h-4 w-4 text-amber" aria-hidden="true" />
+            <span>Turning Points & Highest Swing</span>
+          </div>
+          {data.matchPulse.highestSwing && (
+            <div className="mt-3 rounded-xl border border-amber/35 bg-amber/10 px-4 py-2.5 text-xs font-medium text-ink-primary">
+              <strong className="text-amber">Highest Probability Swing:</strong>{' '}
+              {data.matchPulse.highestSwing.description} ({data.matchPulse.highestSwing.overLabel})
+            </div>
+          )}
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {data.matchPulse.keyMoments.slice(0, 6).map((m) => (
+              <Panel key={`${m.seq}-${m.type}`} variant="pitch" className="flex items-center justify-between gap-2 px-3.5 py-2 text-xs">
+                <span className="truncate font-medium text-ink-primary">{m.title}</span>
+                <span
+                  className={`shrink-0 font-bold tabular-nums ${
+                    m.impact === 'batting'
+                      ? 'text-green'
+                      : m.impact === 'bowling'
+                        ? 'text-red'
+                        : 'text-ink-secondary'
+                  }`}
+                >
+                  Ov {m.over}.{m.ballInOver}
+                </span>
+              </Panel>
+            ))}
+          </div>
+        </Panel>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Panel className="p-5">

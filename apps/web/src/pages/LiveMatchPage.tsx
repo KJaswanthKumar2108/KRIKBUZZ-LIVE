@@ -15,6 +15,7 @@ import { apiFetch } from '../lib/api';
 import { useMatchStore } from '../stores/matchStore';
 import { wsManager } from '../services/wsManager';
 import { EmptyState, Panel, SkeletonBlock, StatusPill, getBallChipStyle } from '../components/ui';
+import { MatchPulsePanel } from '../components/MatchPulsePanel';
 
 interface DetailedMatchResponse {
   match: { id: string; name: string; status: string; isDemo: boolean };
@@ -360,6 +361,9 @@ export function LiveMatchPage() {
           </div>
         </Panel>
       )}
+
+      {/* MatchPulse AI — Live Win Probability & Momentum */}
+      <MatchPulsePanel />
 
       {/* Ball-by-Ball Commentary Timeline */}
       <div ref={feedTopRef} />

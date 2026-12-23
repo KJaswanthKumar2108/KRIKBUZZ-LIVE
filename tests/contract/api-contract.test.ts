@@ -157,4 +157,16 @@ describe('API Contract Tests', () => {
     expect(delPushSub.statusCode).toBe(200);
     expect(delPushSub.json().removed).toBe(true);
   });
+
+  it('GET /api/matches/demo/pulse returns valid MatchPulse snapshot totaling 100%', async () => {
+    const res = await app.inject({ method: 'GET', url: '/api/matches/demo/pulse' });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.matchId).toBe('demo');
+    expect(body.pulse.winProbability.battingTeamPct + body.pulse.winProbability.bowlingTeamPct).toBe(100);
+    expect(Array.isArray(body.pulse.timeline)).toBe(true);
+
+    const missing = await app.inject({ method: 'GET', url: '/api/matches/nonexistent/pulse' });
+    expect(missing.statusCode).toBe(404);
+  });
 });

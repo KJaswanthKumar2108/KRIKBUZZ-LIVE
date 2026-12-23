@@ -16,6 +16,7 @@ import { commentaryWorker } from '../workers/commentary.js';
 import { generateInningsSummary } from '../workers/innings-summary.js';
 import { outboxPublisher } from '../workers/outbox.js';
 import { dispatchAlertsForDelivery } from '../modules/alerts/push-service.js';
+import { publishMatchPulseUpdate } from '../modules/matches/pulse-service.js';
 import { logger } from '../utils/logger.js';
 
 const DEMO_LOCK_KEY = 928374651; // Deterministic 32-bit advisory lock ID for demo simulator
@@ -201,6 +202,7 @@ export async function commitDelivery(
 
   // 7. Post-commit side effects (never block the transaction)
   await outboxPublisher.publishEventsById(txResult.outboxIds);
+  void publishMatchPulseUpdate(matchId, txResult.applied.nextState);
   void dispatchAlertsForDelivery(txResult.prevEngineState, txResult.applied);
 
   commentaryWorker.enqueue({

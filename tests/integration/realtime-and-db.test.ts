@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import WebSocket from 'ws';
-import type { WsBallEvent } from '@krikbuzz/shared';
+import type { WsBallEvent, WsMatchPulseEvent } from '@krikbuzz/shared';
 import { buildServer } from '../../apps/api/src/server.js';
 import { runMigrations } from '../../apps/api/src/database/migrate.js';
 import { ensureDemoMatchAndAdmin } from '../../apps/api/src/database/seed.js';
@@ -61,6 +61,7 @@ describe('Realtime WebSocket Replay & DB Integration Tests', () => {
 
     // Reconnect with since = b1.seq and simultaneously commit b4 during replay window
     const receivedSeqs: number[] = [];
+    let receivedPulse: WsMatchPulseEvent | null = null;
     const ws = new WebSocket(`${baseWsUrl}?matchId=demo&since=${b1.seq}`);
 
     await new Promise<void>((resolve, reject) => {
@@ -76,13 +77,15 @@ describe('Realtime WebSocket Replay & DB Integration Tests', () => {
         });
       });
       ws.on('message', (data) => {
-        const msg = JSON.parse(data.toString()) as WsBallEvent;
+        const msg = JSON.parse(data.toString()) as WsBallEvent | WsMatchPulseEvent;
         if (msg.type === 'ball') {
           receivedSeqs.push(msg.seq);
-          if (receivedSeqs.length >= 3) {
-            clearTimeout(timeout);
-            resolve();
-          }
+        } else if (msg.type === 'matchpulse') {
+          receivedPulse = msg;
+        }
+        if (receivedSeqs.length >= 3 && receivedPulse) {
+          clearTimeout(timeout);
+          resolve();
         }
       });
       ws.on('error', reject);
@@ -92,5 +95,10 @@ describe('Realtime WebSocket Replay & DB Integration Tests', () => {
 
     // Must contain b2.seq, b3.seq, b4.seq in strict ascending order with zero duplicates
     expect(receivedSeqs).toEqual([b2.seq, b3.seq, b3.seq + 1]);
+    expect(receivedPulse).not.toBeNull();
+    expect(
+      receivedPulse!.pulse.winProbability.battingTeamPct +
+        receivedPulse!.pulse.winProbability.bowlingTeamPct
+    ).toBe(100);
   });
 });

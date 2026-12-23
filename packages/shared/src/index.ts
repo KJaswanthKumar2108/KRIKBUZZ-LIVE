@@ -119,11 +119,104 @@ export const WsLeaderboardEventSchema = z.object({
 });
 export type WsLeaderboardEvent = z.infer<typeof WsLeaderboardEventSchema>;
 
+export const MatchPulseMomentSchema = z.object({
+  seq: z.number().int(),
+  innings: z.number().int(),
+  over: z.number().int(),
+  ballInOver: z.number().int(),
+  type: z.enum(['wicket', 'boundary', 'milestone', 'over_complete', 'turning_point']),
+  title: z.string(),
+  impact: z.enum(['batting', 'bowling', 'neutral']),
+});
+export type MatchPulseMoment = z.infer<typeof MatchPulseMomentSchema>;
+
+export const MatchPulseTimelinePointSchema = z.object({
+  seq: z.number().int(),
+  innings: z.number().int(),
+  overLabel: z.string(),
+  legalBalls: z.number().int(),
+  battingTeamPct: z.number().min(0).max(100),
+  bowlingTeamPct: z.number().min(0).max(100),
+  momentumScore: z.number().min(-100).max(100),
+  totalRuns: z.number().int(),
+  wickets: z.number().int(),
+});
+export type MatchPulseTimelinePoint = z.infer<typeof MatchPulseTimelinePointSchema>;
+
+export const MatchPulseSnapshotSchema = z.object({
+  seq: z.number().int(),
+  innings: z.number().int(),
+  winProbability: z.object({
+    battingTeam: z.string(),
+    bowlingTeam: z.string(),
+    battingTeamPct: z.number().min(0).max(100),
+    bowlingTeamPct: z.number().min(0).max(100),
+    favouredTeam: z.string().nullable(),
+    isTied: z.boolean(),
+    modelLabel: z.string(),
+  }),
+  momentum: z.object({
+    score: z.number().min(-100).max(100),
+    trend: z.enum(['batting', 'bowling', 'balanced']),
+    shiftLabel: z.string(),
+    recentRuns: z.number().int(),
+    recentWickets: z.number().int(),
+    recentBoundaries: z.number().int(),
+    recentRunRate: z.number(),
+  }),
+  pressure: z.object({
+    currentRunRate: z.number(),
+    requiredRunRate: z.number().nullable(),
+    wicketsRemaining: z.number().int(),
+    ballsRemaining: z.number().int(),
+    runsRequired: z.number().int().nullable(),
+    recentScoringRate: z.number(),
+    stage: z.enum(['powerplay', 'middle', 'death', 'completed']),
+  }),
+  explanation: z.string(),
+  keyMoments: z.array(MatchPulseMomentSchema),
+  timeline: z.array(MatchPulseTimelinePointSchema),
+  highestSwing: z
+    .object({
+      seq: z.number().int(),
+      overLabel: z.string(),
+      delta: z.number(),
+      description: z.string(),
+    })
+    .nullable(),
+  // Legacy-compatible summary fields
+  recentRuns: z.number().int(),
+  recentWickets: z.number().int(),
+  recentBoundaries: z.number().int(),
+  recentRunRate: z.number(),
+  currentRunRate: z.number(),
+  requiredRunRate: z.number().nullable(),
+  ballsRemaining: z.number().int(),
+  observations: z.array(z.string()),
+  winProbabilityEstimate: z
+    .object({
+      battingTeamPct: z.number().min(0).max(100),
+      bowlingTeamPct: z.number().min(0).max(100),
+      label: z.string(),
+    })
+    .nullable(),
+});
+export type MatchPulseSnapshot = z.infer<typeof MatchPulseSnapshotSchema>;
+
+export const WsMatchPulseEventSchema = z.object({
+  type: z.literal('matchpulse'),
+  matchId: z.string(),
+  seq: z.number().int(),
+  pulse: MatchPulseSnapshotSchema,
+});
+export type WsMatchPulseEvent = z.infer<typeof WsMatchPulseEventSchema>;
+
 export const WsServerEventSchema = z.discriminatedUnion('type', [
   WsBallEventSchema,
   WsCommentaryEventSchema,
   WsChatEventSchema,
   WsLeaderboardEventSchema,
+  WsMatchPulseEventSchema,
 ]);
 export type WsServerEvent = z.infer<typeof WsServerEventSchema>;
 

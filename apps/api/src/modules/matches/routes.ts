@@ -2,11 +2,16 @@ import type { FastifyInstance } from 'fastify';
 import { and, asc, desc, eq, gt } from 'drizzle-orm';
 import { z } from 'zod';
 import { ExtraTypeSchema, WicketTypeSchema } from '@krikbuzz/shared';
-import { formatOvers, getActiveInnings, type MatchEngineState } from '@krikbuzz/cricket-engine';
+import {
+  computeMatchPulseSnapshot,
+  formatOvers,
+  type MatchEngineState,
+} from '@krikbuzz/cricket-engine';
 import { db } from '../../database/client.js';
 import { balls, commentary, inningsSummaries, matches, matchState } from '../../database/schema.js';
 import { requireAdmin } from '../../middleware/auth.js';
 import { commitDelivery } from '../../simulator/demo-simulator.js';
+import { fetchCycleBalls, getMatchPulseForMatch } from './pulse-service.js';
 
 const SimulateBodySchema = z
   .object({
@@ -17,53 +22,6 @@ const SimulateBodySchema = z
     wicketType: WicketTypeSchema.default('none'),
   })
   .optional();
-
-function computeMatchPulse(engine: MatchEngineState, recentBalls: Array<{ totalRuns: number; isWicket: boolean; runsBat: number }>) {
-  const active = getActiveInnings(engine);
-  const last12 = recentBalls.slice(-12);
-  const recentRuns = last12.reduce((sum, b) => sum + b.totalRuns, 0);
-  const recentWickets = last12.filter((b) => b.isWicket).length;
-  const recentBoundaries = last12.filter((b) => b.runsBat === 4 || b.runsBat === 6).length;
-  const recentRunRate = last12.length > 0 ? Number(((recentRuns / last12.length) * 6).toFixed(2)) : 0;
-  const ballsRemaining = Math.max(0, engine.maxOvers * 6 - active.legalBalls);
-  const currentRunRate =
-    active.legalBalls > 0 ? Number((active.totalRuns / (active.legalBalls / 6)).toFixed(2)) : 0;
-
-  let requiredRunRate: number | null = null;
-  let winProbabilityEstimate: { battingTeamPct: number; bowlingTeamPct: number; label: string } | null = null;
-
-  if (active.target !== null && ballsRemaining > 0) {
-    const runsNeeded = Math.max(0, active.target - active.totalRuns);
-    requiredRunRate = Number(((runsNeeded / ballsRemaining) * 6).toFixed(2));
-    // Transparent baseline heuristic (not a validated predictive model)
-    const rateDiff = currentRunRate - requiredRunRate;
-    const wicketFactor = (10 - active.wickets) * 2.5 - 12;
-    const rawPct = Math.round(Math.min(95, Math.max(5, 50 + rateDiff * 6 + wicketFactor)));
-    winProbabilityEstimate = {
-      battingTeamPct: rawPct,
-      bowlingTeamPct: 100 - rawPct,
-      label: 'Baseline heuristic estimate (illustrative only)',
-    };
-  }
-
-  const observations: string[] = [];
-  if (recentWickets >= 2) observations.push(`${recentWickets} wickets fell in the last 12 deliveries.`);
-  if (recentBoundaries >= 3) observations.push(`High boundary frequency (${recentBoundaries} boundaries recently).`);
-  if (recentRunRate >= 10) observations.push(`Scoring surge: ${recentRunRate} RPO over recent deliveries.`);
-  if (observations.length === 0) observations.push('Steady phase of play with balanced scoring.');
-
-  return {
-    recentRuns,
-    recentWickets,
-    recentBoundaries,
-    recentRunRate,
-    currentRunRate,
-    requiredRunRate,
-    ballsRemaining,
-    observations,
-    winProbabilityEstimate,
-  };
-}
 
 export async function matchRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/matches', async () => {
@@ -149,6 +107,7 @@ export async function matchRoutes(app: FastifyInstance): Promise<void> {
       .orderBy(asc(inningsSummaries.innings));
 
     const orderedRecent = [...recentBalls].reverse();
+    const cycleBalls = await fetchCycleBalls(id, engine.cycleStartSeq ?? 0);
 
     return {
       match: {
@@ -172,8 +131,17 @@ export async function matchRoutes(app: FastifyInstance): Promise<void> {
       engineState: engine,
       recentBalls: orderedRecent,
       inningsSummaries: summaries,
-      matchPulse: computeMatchPulse(engine, orderedRecent),
+      matchPulse: computeMatchPulseSnapshot(engine, cycleBalls),
     };
+  });
+
+  app.get<{ Params: { id: string } }>('/api/matches/:id/pulse', async (request, reply) => {
+    const { id } = request.params;
+    const pulse = await getMatchPulseForMatch(id);
+    if (!pulse) {
+      return reply.code(404).send({ error: 'NotFound', message: `Match '${id}' not found.` });
+    }
+    return { matchId: id, pulse };
   });
 
   app.get<{ Params: { id: string }; Querystring: { since?: string } }>(

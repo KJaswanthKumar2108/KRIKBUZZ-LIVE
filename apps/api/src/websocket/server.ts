@@ -6,6 +6,7 @@ import { env } from '../config/env.js';
 import { db } from '../database/client.js';
 import { balls, commentary } from '../database/schema.js';
 import { pubsub } from '../services/pubsub.js';
+import { getMatchPulseForMatch } from '../modules/matches/pulse-service.js';
 import { logger } from '../utils/logger.js';
 
 interface TrackedSocket {
@@ -219,6 +220,19 @@ export class MatchWebSocketServer {
 
       // STEP 6: Switch to direct live delivery
       replaying = false;
+
+      // STEP 7: Send latest committed MatchPulse snapshot so reconnecting clients recover immediately
+      if (ws.readyState === WebSocket.OPEN) {
+        const latestPulse = await getMatchPulseForMatch(matchId);
+        if (latestPulse && ws.readyState === WebSocket.OPEN) {
+          this.safeSend(ws, {
+            type: 'matchpulse',
+            matchId,
+            seq: latestPulse.seq,
+            pulse: latestPulse,
+          });
+        }
+      }
     } catch (err) {
       logger.error({ err, matchId, since }, 'Failed during WebSocket replay');
       if (ws.readyState === WebSocket.OPEN) {

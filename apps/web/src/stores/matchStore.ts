@@ -1,5 +1,10 @@
 import { create } from 'zustand';
-import type { ConnectionState, WsBallEvent, WsCommentaryEvent } from '@krikbuzz/shared';
+import type {
+  ConnectionState,
+  MatchPulseSnapshot,
+  WsBallEvent,
+  WsCommentaryEvent,
+} from '@krikbuzz/shared';
 import {
   loadMatchSnapshot,
   saveMatchSnapshot,
@@ -34,6 +39,7 @@ interface MatchStoreState {
   lastSyncAt: string | null;
   isStaleOffline: boolean;
   scoreboard: ScoreboardView | null;
+  matchPulse: MatchPulseSnapshot | null;
   recentBalls: CachedBall[];
   lastLatencyMs: number | null;
   chatTick: number;
@@ -47,9 +53,11 @@ interface MatchStoreState {
     lastSeq: number;
     scoreboard: ScoreboardView;
     recentBalls: CachedBall[];
+    matchPulse?: MatchPulseSnapshot | null;
   }) => void;
   applyBallEvent: (event: WsBallEvent) => void;
   applyCommentaryEvent: (event: WsCommentaryEvent) => void;
+  applyMatchPulse: (pulse: MatchPulseSnapshot) => void;
   bumpChatTick: () => void;
   bumpLeaderboardTick: () => void;
 }
@@ -79,6 +87,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
   lastSyncAt: null,
   isStaleOffline: !navigator.onLine,
   scoreboard: null,
+  matchPulse: null,
   recentBalls: [],
   lastLatencyMs: null,
   chatTick: 0,
@@ -109,7 +118,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
     return cached.lastAppliedSeq;
   },
 
-  hydrateFromServer: ({ matchId, matchName, lastSeq, scoreboard, recentBalls }) => {
+  hydrateFromServer: ({ matchId, matchName, lastSeq, scoreboard, recentBalls, matchPulse }) => {
     const currentSeq = get().lastAppliedSeq;
     if (lastSeq < currentSeq) return; // Guard against stale HTTP response overwriting newer WS state
 
@@ -128,6 +137,12 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
       .slice(-50);
 
     const now = new Date().toISOString();
+    const currentPulse = get().matchPulse;
+    const nextPulse =
+      matchPulse && (!currentPulse || matchPulse.seq >= currentPulse.seq)
+        ? matchPulse
+        : currentPulse;
+
     set({
       matchId,
       matchName,
@@ -135,6 +150,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
       lastSyncAt: now,
       isStaleOffline: false,
       scoreboard,
+      matchPulse: nextPulse ?? null,
       recentBalls: merged,
     });
     persistSnapshot(get());
@@ -217,6 +233,12 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
     );
     set({ recentBalls: updated });
     persistSnapshot(get());
+  },
+
+  applyMatchPulse: (pulse) => {
+    const current = get().matchPulse;
+    if (current && pulse.seq < current.seq) return;
+    set({ matchPulse: pulse });
   },
 
   bumpChatTick: () => set((s) => ({ chatTick: s.chatTick + 1 })),

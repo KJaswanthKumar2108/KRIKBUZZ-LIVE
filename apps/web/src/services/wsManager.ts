@@ -1,4 +1,10 @@
-import { WsServerEventSchema, type ExtraType, type WicketType, type WsBallEvent } from '@krikbuzz/shared';
+import {
+  WsServerEventSchema,
+  type ExtraType,
+  type MatchPulseSnapshot,
+  type WicketType,
+  type WsBallEvent,
+} from '@krikbuzz/shared';
 import { apiFetch } from '../lib/api';
 import { WS_URL } from '../lib/config';
 import { type CachedBall } from '../lib/offlineDb';
@@ -100,6 +106,7 @@ class MatchWsManager {
           commentarySource?: string | null;
           createdAt: string;
         }>;
+        matchPulse?: MatchPulseSnapshot | null;
       }>(`/api/matches/${this.matchId}`);
 
       store.hydrateFromServer({
@@ -107,6 +114,7 @@ class MatchWsManager {
         matchName: data.match.name,
         lastSeq: data.scoreboard.lastSeq,
         scoreboard: data.scoreboard,
+        matchPulse: data.matchPulse ?? null,
         recentBalls: data.recentBalls.map((r) => ({
           seq: r.seq,
           matchId: data.match.id,
@@ -178,6 +186,8 @@ class MatchWsManager {
           store.applyBallEvent(event);
         } else if (event.type === 'commentary') {
           store.applyCommentaryEvent(event);
+        } else if (event.type === 'matchpulse') {
+          store.applyMatchPulse(event.pulse);
         } else if (event.type === 'chat') {
           store.bumpChatTick();
         } else if (event.type === 'leaderboard') {
