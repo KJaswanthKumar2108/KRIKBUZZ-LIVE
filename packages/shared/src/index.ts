@@ -346,3 +346,50 @@ export const AlertPushPayloadSchema = z.object({
 });
 export type AlertPushPayload = z.infer<typeof AlertPushPayloadSchema>;
 
+// ============================================================================
+// Krikbuzz XI Studio — Fantasy Team Builder Contracts
+// ============================================================================
+
+export const FantasyRoleSchema = z.enum(['wicketkeeper', 'batter', 'all_rounder', 'bowler']);
+export type FantasyRole = z.infer<typeof FantasyRoleSchema>;
+
+export const FantasyRulesConfigSchema = z.object({
+  ruleVersion: z.string().default('v1'),
+  teamSize: z.number().int().positive().default(11),
+  maxPerTeam: z.number().int().positive().default(7),
+  minWicketkeepers: z.number().int().nonnegative().default(1),
+  minBatters: z.number().int().nonnegative().default(3),
+  minAllRounders: z.number().int().nonnegative().default(1),
+  minBowlers: z.number().int().nonnegative().default(3),
+});
+export type FantasyRulesConfig = z.infer<typeof FantasyRulesConfigSchema>;
+
+export const FANTASY_RULES_DEFAULT: FantasyRulesConfig = {
+  ruleVersion: 'v1',
+  teamSize: 11,
+  maxPerTeam: 7,
+  minWicketkeepers: 1,
+  minBatters: 3,
+  minAllRounders: 1,
+  minBowlers: 3,
+};
+
+export const CreateFantasyTeamRequestSchema = z.object({
+  matchId: z.string().trim().min(1, 'Match ID is required').max(64),
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Team name must be at least 2 characters')
+    .max(60, 'Team name must be 60 characters or fewer'),
+  playerIds: z.array(z.string().min(1)).min(1, 'Select players for your XI').max(22),
+  captainId: z.string().min(1, 'Captain is required'),
+  viceCaptainId: z.string().min(1, 'Vice-captain is required'),
+});
+export type CreateFantasyTeamRequest = z.infer<typeof CreateFantasyTeamRequestSchema>;
+
+export const UpdateFantasyTeamRequestSchema = CreateFantasyTeamRequestSchema.omit({
+  matchId: true,
+});
+export type UpdateFantasyTeamRequest = z.infer<typeof UpdateFantasyTeamRequestSchema>;
+
+

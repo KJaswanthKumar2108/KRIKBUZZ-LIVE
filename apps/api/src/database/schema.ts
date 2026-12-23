@@ -302,3 +302,24 @@ export const alertDeliveries = pgTable(
   ]
 );
 
+export const fantasyTeams = pgTable(
+  'fantasy_teams',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    matchId: text('match_id')
+      .notNull()
+      .references(() => matches.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    playerIds: jsonb('player_ids').notNull(),
+    captainId: text('captain_id').notNull(),
+    viceCaptainId: text('vice_captain_id').notNull(),
+    ruleVersion: text('rule_version').notNull().default('v1'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('fantasy_teams_user_match_idx').on(table.userId, table.matchId)]
+);
+

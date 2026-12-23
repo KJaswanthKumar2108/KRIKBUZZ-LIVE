@@ -10,6 +10,7 @@ import { FanChatPage } from './pages/FanChatPage';
 import { AskMatchPage } from './pages/AskMatchPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { AlertsPage } from './pages/AlertsPage';
+import { FantasyPage } from './pages/FantasyPage';
 import { DiagnosticsPage } from './pages/DiagnosticsPage';
 
 const queryClient = new QueryClient({
@@ -36,6 +37,7 @@ export function App() {
             <Route path="/chat" element={<FanChatPage />} />
             <Route path="/ask" element={<AskMatchPage />} />
             <Route path="/analytics" element={<AnalyticsPage />} />
+            <Route path="/fantasy" element={<FantasyPage />} />
             <Route path="/alerts" element={<AlertsPage />} />
             <Route path="/diagnostics" element={<DiagnosticsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

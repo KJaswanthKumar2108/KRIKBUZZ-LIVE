@@ -10,6 +10,7 @@ import { predictionRoutes } from './modules/predictions/routes.js';
 import { chatRoutes } from './modules/chat/routes.js';
 import { aiRoutes } from './modules/ai/routes.js';
 import { alertRoutes } from './modules/alerts/routes.js';
+import { fantasyRoutes } from './modules/fantasy/routes.js';
 import { createDiagnosticsRoutes } from './modules/ai/diagnostics.js';
 import { pubsub } from './services/pubsub.js';
 import { demoSimulator } from './simulator/demo-simulator.js';
@@ -51,6 +52,7 @@ export async function buildServer() {
   await app.register(chatRoutes);
   await app.register(aiRoutes);
   await app.register(alertRoutes);
+  await app.register(fantasyRoutes);
   await app.register(createDiagnosticsRoutes(() => wsServer.getActiveConnectionCount()));
 
   app.setErrorHandler((error: unknown, _request, reply) => {

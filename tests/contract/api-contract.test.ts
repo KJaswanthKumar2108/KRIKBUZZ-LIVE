@@ -169,4 +169,115 @@ describe('API Contract Tests', () => {
     const missing = await app.inject({ method: 'GET', url: '/api/matches/nonexistent/pulse' });
     expect(missing.statusCode).toBe(404);
   });
+
+  it('Krikbuzz XI Studio endpoints enforce auth, team rules, and user ownership', async () => {
+    const playersRes = await app.inject({
+      method: 'GET',
+      url: '/api/fantasy/matches/demo/players',
+    });
+    expect(playersRes.statusCode).toBe(200);
+    const players = playersRes.json().players as Array<{ id: string }>;
+    expect(players).toHaveLength(22);
+
+    const recsRes = await app.inject({
+      method: 'GET',
+      url: '/api/fantasy/matches/demo/recommendations',
+    });
+    expect(recsRes.statusCode).toBe(200);
+    const recs = recsRes.json().recommendations;
+    const validIds = recs.recommendedXI.map((p: { playerId: string }) => p.playerId);
+
+    // Unauthenticated POST rejected
+    const unauth = await app.inject({
+      method: 'POST',
+      url: '/api/fantasy/teams',
+      payload: {
+        matchId: 'demo',
+        name: 'Unauth XI',
+        playerIds: validIds,
+        captainId: recs.captain.playerId,
+        viceCaptainId: recs.viceCaptain.playerId,
+      },
+    });
+    expect(unauth.statusCode).toBe(401);
+
+    // Invalid XI (<11 players) rejected server-side
+    const invalid = await app.inject({
+      method: 'POST',
+      url: '/api/fantasy/teams',
+      headers: { authorization: `Bearer ${fanToken}` },
+      payload: {
+        matchId: 'demo',
+        name: 'Short XI',
+        playerIds: validIds.slice(0, 5),
+        captainId: validIds[0],
+        viceCaptainId: validIds[1],
+      },
+    });
+    expect(invalid.statusCode).toBe(400);
+
+    // Valid XI created
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/fantasy/teams',
+      headers: { authorization: `Bearer ${fanToken}` },
+      payload: {
+        matchId: 'demo',
+        name: 'Contract Valid XI',
+        playerIds: validIds,
+        captainId: recs.captain.playerId,
+        viceCaptainId: recs.viceCaptain.playerId,
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const teamId = created.json().team.id as string;
+
+    // Second user cannot modify or delete first user's team
+    const user2Signup = await app.inject({
+      method: 'POST',
+      url: '/api/auth/signup',
+      payload: {
+        email: `other-fan-${Date.now()}@example.com`,
+        password: 'securepassword',
+        name: 'Other Fan',
+      },
+    });
+    const otherToken = user2Signup.json().token as string;
+
+    const forbiddenGet = await app.inject({
+      method: 'GET',
+      url: `/api/fantasy/teams/${teamId}`,
+      headers: { authorization: `Bearer ${otherToken}` },
+    });
+    expect(forbiddenGet.statusCode).toBe(403);
+
+    const forbiddenDel = await app.inject({
+      method: 'DELETE',
+      url: `/api/fantasy/teams/${teamId}`,
+      headers: { authorization: `Bearer ${otherToken}` },
+    });
+    expect(forbiddenDel.statusCode).toBe(403);
+
+    // Owner updates and deletes
+    const updated = await app.inject({
+      method: 'PUT',
+      url: `/api/fantasy/teams/${teamId}`,
+      headers: { authorization: `Bearer ${fanToken}` },
+      payload: {
+        name: 'Renamed XI',
+        playerIds: validIds,
+        captainId: recs.viceCaptain.playerId,
+        viceCaptainId: recs.captain.playerId,
+      },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json().team.name).toBe('Renamed XI');
+
+    const deleted = await app.inject({
+      method: 'DELETE',
+      url: `/api/fantasy/teams/${teamId}`,
+      headers: { authorization: `Bearer ${fanToken}` },
+    });
+    expect(deleted.statusCode).toBe(200);
+  });
 });

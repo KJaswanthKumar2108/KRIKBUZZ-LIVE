@@ -11,6 +11,7 @@ import {
   Sparkles,
   Target,
   Trophy,
+  Users,
 } from 'lucide-react';
 import { useAuthStore } from '../stores/authStore';
 import { wsManager } from '../services/wsManager';
@@ -20,6 +21,7 @@ import { ThemeSwitcher } from './ThemeSwitcher';
 const NAV_ITEMS = [
   { to: '/match/demo', label: 'Match Centre', shortLabel: 'Live', icon: Activity },
   { to: '/predictions', label: 'Predictions', shortLabel: 'Predict', icon: Target },
+  { to: '/fantasy', label: 'XI Studio', shortLabel: 'XI', icon: Users },
   { to: '/leaderboard', label: 'Leaderboard', shortLabel: 'Ranks', icon: Trophy },
   { to: '/chat', label: 'Fan Chat', shortLabel: 'Chat', icon: MessageSquare },
   { to: '/ask', label: 'Ask Match', shortLabel: 'Ask AI', icon: Sparkles },
@@ -179,7 +181,7 @@ export function AppShell() {
         aria-label="Mobile navigation"
         className="fixed bottom-0 left-0 right-0 z-40 border-t border-edge bg-card/95 backdrop-blur-md lg:hidden"
       >
-        <div className="grid grid-cols-6">
+        <div className="grid grid-cols-7">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             return (
