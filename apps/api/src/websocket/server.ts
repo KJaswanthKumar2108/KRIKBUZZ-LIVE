@@ -7,11 +7,14 @@ import { db } from '../database/client.js';
 import { balls, commentary } from '../database/schema.js';
 import { pubsub } from '../services/pubsub.js';
 import { getMatchPulseForMatch } from '../modules/matches/pulse-service.js';
+import { verifyJwt } from '../middleware/auth.js';
 import { logger } from '../utils/logger.js';
 
 interface TrackedSocket {
   ws: WebSocket;
   matchId: string;
+  userId: string | null;
+  userName: string | null;
   isAlive: boolean;
   unsubscribe: (() => void) | null;
 }
@@ -86,14 +89,27 @@ export class MatchWebSocketServer {
     const matchId = url.searchParams.get('matchId')?.trim() || 'demo';
     const sinceRaw = Number(url.searchParams.get('since') ?? '0');
     const since = Number.isFinite(sinceRaw) && sinceRaw >= 0 ? Math.floor(sinceRaw) : 0;
+    const tokenParam = url.searchParams.get('token')?.trim();
+    const authUser = tokenParam ? verifyJwt(tokenParam) : null;
 
     const tracked: TrackedSocket = {
       ws,
       matchId,
+      userId: authUser?.id ?? null,
+      userName: authUser?.name ?? null,
       isAlive: true,
       unsubscribe: null,
     };
     this.clients.add(tracked);
+
+    if (authUser) {
+      void pubsub.publish(matchId, {
+        type: 'fan_joined',
+        matchId,
+        userName: authUser.name,
+        onlineCount: this.getMatchConnectionCount(matchId),
+      });
+    }
 
     ws.on('pong', () => {
       tracked.isAlive = true;
@@ -141,6 +157,13 @@ export class MatchWebSocketServer {
     ws.on('close', () => {
       tracked.unsubscribe?.();
       this.clients.delete(tracked);
+      if (tracked.userId) {
+        void pubsub.publish(matchId, {
+          type: 'fan_left',
+          matchId,
+          onlineCount: this.getMatchConnectionCount(matchId),
+        });
+      }
     });
 
     ws.on('error', (err) => {
@@ -243,6 +266,14 @@ export class MatchWebSocketServer {
 
   getActiveConnectionCount(): number {
     return this.clients.size;
+  }
+
+  getMatchConnectionCount(matchId: string): number {
+    let count = 0;
+    for (const c of this.clients) {
+      if (c.matchId === matchId) count += 1;
+    }
+    return count;
   }
 
   async close(): Promise<void> {

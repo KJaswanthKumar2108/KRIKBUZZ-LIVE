@@ -44,6 +44,7 @@ interface MatchStoreState {
   lastLatencyMs: number | null;
   chatTick: number;
   leaderboardTick: number;
+  arenaTick: number;
 
   setConnectionState: (state: ConnectionState) => void;
   hydrateFromCache: (matchId: string) => Promise<number>;
@@ -60,6 +61,7 @@ interface MatchStoreState {
   applyMatchPulse: (pulse: MatchPulseSnapshot) => void;
   bumpChatTick: () => void;
   bumpLeaderboardTick: () => void;
+  bumpArenaTick: () => void;
 }
 
 function formatOversLocal(legalBalls: number): string {
@@ -92,6 +94,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
   lastLatencyMs: null,
   chatTick: 0,
   leaderboardTick: 0,
+  arenaTick: 0,
 
   setConnectionState: (connectionState) =>
     set({
@@ -243,4 +246,5 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
 
   bumpChatTick: () => set((s) => ({ chatTick: s.chatTick + 1 })),
   bumpLeaderboardTick: () => set((s) => ({ leaderboardTick: s.leaderboardTick + 1 })),
+  bumpArenaTick: () => set((s) => ({ arenaTick: s.arenaTick + 1 })),
 }));

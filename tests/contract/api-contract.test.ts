@@ -280,4 +280,131 @@ describe('API Contract Tests', () => {
     });
     expect(deleted.statusCode).toBe(200);
   });
+
+  it('Fan Arena endpoints support reactions, moderated polls, voting, engagement, and reports', async () => {
+    // 1. Unauthenticated reaction rejected
+    const unauthReact = await app.inject({
+      method: 'POST',
+      url: '/api/arena/matches/demo/reactions',
+      payload: { targetType: 'match', targetId: 'match', reaction: 'amazing' },
+    });
+    expect(unauthReact.statusCode).toBe(401);
+
+    // 2. Upsert, change, and remove reaction
+    const react1 = await app.inject({
+      method: 'POST',
+      url: '/api/arena/matches/demo/reactions',
+      headers: { authorization: `Bearer ${fanToken}` },
+      payload: { targetType: 'match', targetId: 'match', reaction: 'amazing' },
+    });
+    expect(react1.statusCode).toBe(200);
+    expect(react1.json().counts.amazing).toBeGreaterThanOrEqual(1);
+
+    const react2 = await app.inject({
+      method: 'POST',
+      url: '/api/arena/matches/demo/reactions',
+      headers: { authorization: `Bearer ${fanToken}` },
+      payload: { targetType: 'match', targetId: 'match', reaction: 'cricket' },
+    });
+    expect(react2.statusCode).toBe(200);
+
+    const reactClear = await app.inject({
+      method: 'POST',
+      url: '/api/arena/matches/demo/reactions',
+      headers: { authorization: `Bearer ${fanToken}` },
+      payload: { targetType: 'match', targetId: 'match', reaction: null },
+    });
+    expect(reactClear.statusCode).toBe(200);
+
+    // 3. Abusive poll rejected with 422
+    const badPoll = await app.inject({
+      method: 'POST',
+      url: '/api/arena/matches/demo/polls',
+      headers: { authorization: `Bearer ${fanToken}` },
+      payload: {
+        question: 'You are fucking stupid?',
+        options: ['Yes', 'No'],
+      },
+    });
+    expect(badPoll.statusCode).toBe(422);
+
+    // 4. Create locked poll (allowVoteChange: false)
+    const goodPoll = await app.inject({
+      method: 'POST',
+      url: '/api/arena/matches/demo/polls',
+      headers: { authorization: `Bearer ${fanToken}` },
+      payload: {
+        question: 'Who wins this T20?',
+        options: ['Mumbai Mavericks', 'Bengaluru Blasters'],
+        allowVoteChange: false,
+      },
+    });
+    expect(goodPoll.statusCode).toBe(201);
+    const poll = goodPoll.json().poll;
+
+    // 5. Vote & reject duplicate vote when allowVoteChange is false
+    const vote1 = await app.inject({
+      method: 'POST',
+      url: `/api/arena/polls/${poll.id}/vote`,
+      headers: { authorization: `Bearer ${fanToken}` },
+      payload: { optionId: poll.options[0].id },
+    });
+    expect(vote1.statusCode).toBe(200);
+    expect(vote1.json().totalVotes).toBe(1);
+
+    const dupVote = await app.inject({
+      method: 'POST',
+      url: `/api/arena/polls/${poll.id}/vote`,
+      headers: { authorization: `Bearer ${fanToken}` },
+      payload: { optionId: poll.options[1].id },
+    });
+    expect(dupVote.statusCode).toBe(409);
+
+    // 6. Close poll & reject voting after closure
+    const closeRes = await app.inject({
+      method: 'POST',
+      url: `/api/arena/polls/${poll.id}/close`,
+      headers: { authorization: `Bearer ${fanToken}` },
+    });
+    expect(closeRes.statusCode).toBe(200);
+
+    const closedVote = await app.inject({
+      method: 'POST',
+      url: `/api/arena/polls/${poll.id}/vote`,
+      headers: { authorization: `Bearer ${fanToken}` },
+      payload: { optionId: poll.options[0].id },
+    });
+    expect(closedVote.statusCode).toBe(409);
+
+    // 7. Engagement points & leaderboard integration
+    const meEng = await app.inject({
+      method: 'GET',
+      url: '/api/arena/matches/demo/me',
+      headers: { authorization: `Bearer ${fanToken}` },
+    });
+    expect(meEng.statusCode).toBe(200);
+    expect(meEng.json().totalPoints).toBe(11); // 1 reaction + 5 pollCreate + 5 pollVote
+
+    const lb = await app.inject({ method: 'GET', url: '/api/matches/demo/leaderboard' });
+    expect(lb.statusCode).toBe(200);
+    expect(lb.json().leaderboard.some((e: { totalPoints: number }) => e.totalPoints >= 11)).toBe(
+      true
+    );
+
+    // 8. Report & admin RBAC on /api/arena/reports
+    const rep = await app.inject({
+      method: 'POST',
+      url: '/api/arena/matches/demo/reports',
+      headers: { authorization: `Bearer ${fanToken}` },
+      payload: { targetType: 'poll', targetId: poll.id, reason: 'Duplicate poll' },
+    });
+    expect(rep.statusCode).toBe(201);
+
+    const repListFan = await app.inject({
+      method: 'GET',
+      url: '/api/arena/reports',
+      headers: { authorization: `Bearer ${fanToken}` },
+    });
+    expect(repListFan.statusCode).toBe(403);
+  });
 });

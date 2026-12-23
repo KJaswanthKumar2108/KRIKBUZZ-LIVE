@@ -3,12 +3,14 @@ import { desc, eq } from 'drizzle-orm';
 import {
   CHAT_RATE_LIMIT,
   CreateChatMessageRequestSchema,
+  FAN_ENGAGEMENT_CONFIG,
   type WsChatEvent,
 } from '@krikbuzz/shared';
 import { db } from '../../database/client.js';
 import { chatMessages, matches, users } from '../../database/schema.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { pubsub } from '../../services/pubsub.js';
+import { awardEngagementPoints } from '../arena/engagement.js';
 import { moderateChatMessage } from './moderation.js';
 
 export async function chatRoutes(app: FastifyInstance): Promise<void> {
@@ -115,6 +117,25 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
         message: messageDto,
       };
       await pubsub.publish(matchId, wsEvent);
+
+      // Cooldown-protected engagement points for approved chat participation
+      const bucket = Math.floor(Date.now() / (FAN_ENGAGEMENT_CONFIG.chatCooldownSeconds * 1000));
+      const award = await awardEngagementPoints(db, {
+        userId: request.user!.id,
+        matchId,
+        actionType: 'chat_message',
+        idempotencyKey: `chat:${matchId}:${request.user!.id}:${bucket}`,
+        points: FAN_ENGAGEMENT_CONFIG.points.chatMessage,
+      });
+      for (const badge of award.newBadges) {
+        await pubsub.publish(matchId, {
+          type: 'fan_badge_awarded',
+          matchId,
+          userId: request.user!.id,
+          badgeKey: badge.key,
+          badgeName: badge.name,
+        });
+      }
 
       return reply.code(201).send({ message: messageDto });
     }

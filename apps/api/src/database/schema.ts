@@ -323,3 +323,164 @@ export const fantasyTeams = pgTable(
   (table) => [index('fantasy_teams_user_match_idx').on(table.userId, table.matchId)]
 );
 
+export const matchReactions = pgTable(
+  'match_reactions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    matchId: text('match_id')
+      .notNull()
+      .references(() => matches.id, { onDelete: 'cascade' }),
+    targetType: text('target_type').notNull().default('match'),
+    targetId: text('target_id').notNull().default('match'),
+    reaction: text('reaction').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('match_reactions_user_target_unique_idx').on(
+      table.userId,
+      table.matchId,
+      table.targetType,
+      table.targetId
+    ),
+    index('match_reactions_match_target_idx').on(table.matchId, table.targetType, table.targetId),
+  ]
+);
+
+export const matchPolls = pgTable(
+  'match_polls',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    matchId: text('match_id')
+      .notNull()
+      .references(() => matches.id, { onDelete: 'cascade' }),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    question: text('question').notNull(),
+    allowVoteChange: boolean('allow_vote_change').notNull().default(true),
+    status: text('status').notNull().default('open'),
+    closesAt: timestamp('closes_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+  },
+  (table) => [index('match_polls_match_status_idx').on(table.matchId, table.status)]
+);
+
+export const matchPollOptions = pgTable(
+  'match_poll_options',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    pollId: uuid('poll_id')
+      .notNull()
+      .references(() => matchPolls.id, { onDelete: 'cascade' }),
+    label: text('label').notNull(),
+    position: integer('position').notNull(),
+  },
+  (table) => [index('match_poll_options_poll_idx').on(table.pollId)]
+);
+
+export const matchPollVotes = pgTable(
+  'match_poll_votes',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    pollId: uuid('poll_id')
+      .notNull()
+      .references(() => matchPolls.id, { onDelete: 'cascade' }),
+    optionId: uuid('option_id')
+      .notNull()
+      .references(() => matchPollOptions.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('match_poll_votes_poll_user_unique_idx').on(table.pollId, table.userId)]
+);
+
+export const fanActivity = pgTable(
+  'fan_activity',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    matchId: text('match_id')
+      .notNull()
+      .references(() => matches.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    activityType: text('activity_type').notNull(),
+    summary: text('summary').notNull(),
+    metadata: jsonb('metadata').notNull().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('fan_activity_match_created_idx').on(table.matchId, table.createdAt)]
+);
+
+export const fanEngagementLedger = pgTable(
+  'fan_engagement_ledger',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    matchId: text('match_id')
+      .notNull()
+      .references(() => matches.id, { onDelete: 'cascade' }),
+    actionType: text('action_type').notNull(),
+    idempotencyKey: text('idempotency_key').notNull(),
+    points: integer('points').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('fan_engagement_idempotency_unique_idx').on(table.idempotencyKey),
+    index('fan_engagement_user_match_idx').on(table.userId, table.matchId),
+  ]
+);
+
+export const fanBadges = pgTable(
+  'fan_badges',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    matchId: text('match_id')
+      .notNull()
+      .references(() => matches.id, { onDelete: 'cascade' }),
+    badgeKey: text('badge_key').notNull(),
+    badgeName: text('badge_name').notNull(),
+    awardedAt: timestamp('awarded_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('fan_badges_user_match_key_unique_idx').on(
+      table.userId,
+      table.matchId,
+      table.badgeKey
+    ),
+  ]
+);
+
+export const fanReports = pgTable(
+  'fan_reports',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    matchId: text('match_id')
+      .notNull()
+      .references(() => matches.id, { onDelete: 'cascade' }),
+    reporterId: uuid('reporter_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    targetType: text('target_type').notNull(),
+    targetId: text('target_id').notNull(),
+    reason: text('reason').notNull(),
+    status: text('status').notNull().default('pending'),
+    reviewedBy: uuid('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  },
+  (table) => [index('fan_reports_match_status_idx').on(table.matchId, table.status)]
+);
+
+

@@ -101,4 +101,43 @@ describe('Realtime WebSocket Replay & DB Integration Tests', () => {
         receivedPulse!.pulse.winProbability.bowlingTeamPct
     ).toBe(100);
   });
+
+  it('isolates WebSocket rooms by matchId for Fan Arena events', async () => {
+    const demoEvents: string[] = [];
+    const ws = new WebSocket(`${baseWsUrl}?matchId=demo&since=999999`);
+
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('WS room test timeout')), 5000);
+      ws.on('open', async () => {
+        // Publish to another room first (must NOT arrive on demo socket)
+        await pubsub.publish('other-match', {
+          type: 'reaction_updated',
+          matchId: 'other-match',
+          targetType: 'match',
+          targetId: 'match',
+          counts: { amazing: 99 },
+        });
+        // Publish to demo room
+        await pubsub.publish('demo', {
+          type: 'reaction_updated',
+          matchId: 'demo',
+          targetType: 'match',
+          targetId: 'match',
+          counts: { amazing: 1 },
+        });
+      });
+      ws.on('message', (raw) => {
+        const msg = JSON.parse(raw.toString()) as { type: string; matchId?: string };
+        if (msg.type === 'reaction_updated') {
+          demoEvents.push(msg.matchId ?? '');
+          clearTimeout(timeout);
+          resolve();
+        }
+      });
+      ws.on('error', reject);
+    });
+
+    ws.close();
+    expect(demoEvents).toEqual(['demo']);
+  });
 });

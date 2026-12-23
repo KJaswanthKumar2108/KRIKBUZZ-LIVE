@@ -211,12 +211,99 @@ export const WsMatchPulseEventSchema = z.object({
 });
 export type WsMatchPulseEvent = z.infer<typeof WsMatchPulseEventSchema>;
 
+export const FAN_REACTIONS = [
+  { key: 'amazing', emoji: '🔥', label: 'Amazing' },
+  { key: 'surprising', emoji: '😮', label: 'Surprising' },
+  { key: 'support', emoji: '❤️', label: 'Support' },
+  { key: 'funny', emoji: '😂', label: 'Funny' },
+  { key: 'painful', emoji: '😭', label: 'Painful' },
+  { key: 'cricket', emoji: '🏏', label: 'Cricket moment' },
+] as const;
+
+export const ReactionTypeSchema = z.enum([
+  'amazing',
+  'surprising',
+  'support',
+  'funny',
+  'painful',
+  'cricket',
+]);
+export type ReactionType = z.infer<typeof ReactionTypeSchema>;
+
+export const WsFanJoinedEventSchema = z.object({
+  type: z.literal('fan_joined'),
+  matchId: z.string(),
+  userName: z.string(),
+  onlineCount: z.number().int(),
+});
+
+export const WsFanLeftEventSchema = z.object({
+  type: z.literal('fan_left'),
+  matchId: z.string(),
+  onlineCount: z.number().int(),
+});
+
+export const WsReactionUpdatedEventSchema = z.object({
+  type: z.literal('reaction_updated'),
+  matchId: z.string(),
+  targetType: z.enum(['match', 'moment']),
+  targetId: z.string(),
+  counts: z.record(z.number().int()),
+});
+
+export const WsPollCreatedEventSchema = z.object({
+  type: z.literal('poll_created'),
+  matchId: z.string(),
+  pollId: z.string(),
+  question: z.string(),
+});
+
+export const WsPollVoteUpdatedEventSchema = z.object({
+  type: z.literal('poll_vote_updated'),
+  matchId: z.string(),
+  pollId: z.string(),
+  totalVotes: z.number().int(),
+});
+
+export const WsPollClosedEventSchema = z.object({
+  type: z.literal('poll_closed'),
+  matchId: z.string(),
+  pollId: z.string(),
+});
+
+export const WsFanActivityEventSchema = z.object({
+  type: z.literal('fan_activity'),
+  matchId: z.string(),
+  activity: z.object({
+    id: z.string(),
+    activityType: z.string(),
+    summary: z.string(),
+    createdAt: z.string(),
+  }),
+});
+
+export const WsFanBadgeAwardedEventSchema = z.object({
+  type: z.literal('fan_badge_awarded'),
+  matchId: z.string(),
+  userId: z.string(),
+  badgeKey: z.string(),
+  badgeName: z.string(),
+});
+
 export const WsServerEventSchema = z.discriminatedUnion('type', [
   WsBallEventSchema,
   WsCommentaryEventSchema,
   WsChatEventSchema,
   WsLeaderboardEventSchema,
   WsMatchPulseEventSchema,
+  WsFanJoinedEventSchema,
+  WsFanLeftEventSchema,
+  WsReactionUpdatedEventSchema,
+  WsPollCreatedEventSchema,
+  WsPollVoteUpdatedEventSchema,
+  WsPollClosedEventSchema,
+  WsFanActivityEventSchema,
+  WsFanBadgeAwardedEventSchema,
 ]);
 export type WsServerEvent = z.infer<typeof WsServerEventSchema>;
 
@@ -391,5 +478,62 @@ export const UpdateFantasyTeamRequestSchema = CreateFantasyTeamRequestSchema.omi
   matchId: true,
 });
 export type UpdateFantasyTeamRequest = z.infer<typeof UpdateFantasyTeamRequestSchema>;
+
+// ============================================================================
+// Krikbuzz Fan Arena — Reactions, Polls, Engagement & Moderation Contracts
+// ============================================================================
+
+export const FAN_ENGAGEMENT_CONFIG = {
+  points: {
+    pollVote: 5,
+    pollCreate: 5,
+    chatMessage: 2,
+    reaction: 1,
+  },
+  chatCooldownSeconds: 15,
+  badges: [
+    { key: 'matchday_regular', name: 'Matchday Regular', description: 'Completed 3+ community actions in a match' },
+    { key: 'prediction_pro', name: 'Prediction Pro', description: 'Earned 10+ over prediction points' },
+    { key: 'boundary_believer', name: 'Boundary Believer', description: 'Shared 3+ Amazing or Cricket reactions' },
+    { key: 'wicket_watcher', name: 'Wicket Watcher', description: 'Reacted 2+ times with Surprising or Painful' },
+    { key: 'community_champion', name: 'Community Champion', description: 'Earned 25+ Fan Engagement points' },
+  ],
+} as const;
+
+export const UpsertReactionRequestSchema = z.object({
+  targetType: z.enum(['match', 'moment']).default('match'),
+  targetId: z.string().trim().min(1).max(80).default('match'),
+  reaction: ReactionTypeSchema.nullable(),
+});
+export type UpsertReactionRequest = z.infer<typeof UpsertReactionRequestSchema>;
+
+export const CreatePollRequestSchema = z.object({
+  question: z.string().trim().min(5, 'Poll question must be at least 5 characters').max(140),
+  options: z
+    .array(z.string().trim().min(1).max(60))
+    .min(2, 'Provide at least 2 options')
+    .max(5, 'Maximum 5 options allowed'),
+  allowVoteChange: z.boolean().default(true),
+  closesInMinutes: z.number().int().min(1).max(240).optional(),
+});
+export type CreatePollRequest = z.infer<typeof CreatePollRequestSchema>;
+
+export const VotePollRequestSchema = z.object({
+  optionId: z.string().uuid('Valid optionId is required'),
+});
+export type VotePollRequest = z.infer<typeof VotePollRequestSchema>;
+
+export const CreateReportRequestSchema = z.object({
+  targetType: z.enum(['chat_message', 'poll', 'activity']),
+  targetId: z.string().trim().min(1).max(128),
+  reason: z.string().trim().min(4, 'Reason must be at least 4 characters').max(300),
+});
+export type CreateReportRequest = z.infer<typeof CreateReportRequestSchema>;
+
+export const ReviewReportRequestSchema = z.object({
+  status: z.enum(['reviewed_dismissed', 'reviewed_actioned']),
+});
+export type ReviewReportRequest = z.infer<typeof ReviewReportRequestSchema>;
+
 
 

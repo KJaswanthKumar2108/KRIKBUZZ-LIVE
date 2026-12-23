@@ -3,7 +3,13 @@ import { and, desc, eq, gt, sql } from 'drizzle-orm';
 import { CreatePredictionRequestSchema } from '@krikbuzz/shared';
 import type { MatchEngineState } from '@krikbuzz/cricket-engine';
 import { db } from '../../database/client.js';
-import { balls, matches, predictions, users } from '../../database/schema.js';
+import {
+  balls,
+  fanEngagementLedger,
+  matches,
+  predictions,
+  users,
+} from '../../database/schema.js';
 import { requireAuth } from '../../middleware/auth.js';
 
 export async function predictionRoutes(app: FastifyInstance): Promise<void> {
@@ -145,33 +151,100 @@ export async function predictionRoutes(app: FastifyInstance): Promise<void> {
         return reply.code(404).send({ error: 'NotFound', message: 'Match not found.' });
       }
 
-      const rows = await db
-        .select({
-          userId: users.id,
-          userName: users.name,
-          totalPoints: sql<number>`coalesce(sum(${predictions.points}), 0)::int`,
-          correctPredictions: sql<number>`count(*) filter (where ${predictions.points} = 10)::int`,
-          predictionCount: sql<number>`count(*)::int`,
-          scoredCount: sql<number>`count(*) filter (where ${predictions.status} = 'scored')::int`,
-          earliestScoredAt: sql<string | null>`min(${predictions.scoredAt})::text`,
-        })
-        .from(predictions)
-        .innerJoin(users, eq(users.id, predictions.userId))
-        .where(eq(predictions.matchId, matchId))
-        .groupBy(users.id, users.name)
-        .orderBy(
-          sql`coalesce(sum(${predictions.points}), 0) DESC`,
-          sql`count(*) filter (where ${predictions.points} = 10) DESC`,
-          sql`min(${predictions.scoredAt}) ASC NULLS LAST`,
-          users.id
-        )
-        .limit(50);
+      const [predRows, engRows] = await Promise.all([
+        db
+          .select({
+            userId: users.id,
+            userName: users.name,
+            predictionPoints: sql<number>`coalesce(sum(${predictions.points}), 0)::int`,
+            correctPredictions: sql<number>`count(*) filter (where ${predictions.points} = 10)::int`,
+            predictionCount: sql<number>`count(*)::int`,
+            scoredCount: sql<number>`count(*) filter (where ${predictions.status} = 'scored')::int`,
+            earliestScoredAt: sql<string | null>`min(${predictions.scoredAt})::text`,
+          })
+          .from(predictions)
+          .innerJoin(users, eq(users.id, predictions.userId))
+          .where(eq(predictions.matchId, matchId))
+          .groupBy(users.id, users.name),
+        db
+          .select({
+            userId: users.id,
+            userName: users.name,
+            engagementPoints: sql<number>`coalesce(sum(${fanEngagementLedger.points}), 0)::int`,
+          })
+          .from(fanEngagementLedger)
+          .innerJoin(users, eq(users.id, fanEngagementLedger.userId))
+          .where(eq(fanEngagementLedger.matchId, matchId))
+          .groupBy(users.id, users.name),
+      ]);
 
-      const leaderboard = rows.map((row, idx) => ({
+      const mergedMap = new Map<
+        string,
+        {
+          userId: string;
+          userName: string;
+          predictionPoints: number;
+          engagementPoints: number;
+          correctPredictions: number;
+          predictionCount: number;
+          scoredCount: number;
+          earliestScoredAt: string | null;
+        }
+      >();
+
+      for (const r of predRows) {
+        mergedMap.set(r.userId, {
+          userId: r.userId,
+          userName: r.userName,
+          predictionPoints: r.predictionPoints,
+          engagementPoints: 0,
+          correctPredictions: r.correctPredictions,
+          predictionCount: r.predictionCount,
+          scoredCount: r.scoredCount,
+          earliestScoredAt: r.earliestScoredAt,
+        });
+      }
+
+      for (const e of engRows) {
+        const existing = mergedMap.get(e.userId);
+        if (existing) {
+          existing.engagementPoints = e.engagementPoints;
+        } else {
+          mergedMap.set(e.userId, {
+            userId: e.userId,
+            userName: e.userName,
+            predictionPoints: 0,
+            engagementPoints: e.engagementPoints,
+            correctPredictions: 0,
+            predictionCount: 0,
+            scoredCount: 0,
+            earliestScoredAt: null,
+          });
+        }
+      }
+
+      const sorted = Array.from(mergedMap.values())
+        .sort((a, b) => {
+          const totalA = a.predictionPoints + a.engagementPoints;
+          const totalB = b.predictionPoints + b.engagementPoints;
+          if (totalB !== totalA) return totalB - totalA;
+          if (b.correctPredictions !== a.correctPredictions) {
+            return b.correctPredictions - a.correctPredictions;
+          }
+          if (a.earliestScoredAt && b.earliestScoredAt) {
+            return a.earliestScoredAt.localeCompare(b.earliestScoredAt);
+          }
+          return a.userId.localeCompare(b.userId);
+        })
+        .slice(0, 50);
+
+      const leaderboard = sorted.map((row, idx) => ({
         rank: idx + 1,
         userId: row.userId,
         userName: row.userName,
-        totalPoints: row.totalPoints,
+        totalPoints: row.predictionPoints + row.engagementPoints,
+        predictionPoints: row.predictionPoints,
+        engagementPoints: row.engagementPoints,
         correctPredictions: row.correctPredictions,
         predictionCount: row.predictionCount,
         accuracyPercentage:

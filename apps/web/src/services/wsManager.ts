@@ -8,6 +8,7 @@ import {
 import { apiFetch } from '../lib/api';
 import { WS_URL } from '../lib/config';
 import { type CachedBall } from '../lib/offlineDb';
+import { useAuthStore } from '../stores/authStore';
 import { useMatchStore } from '../stores/matchStore';
 
 class MatchWsManager {
@@ -155,9 +156,13 @@ class MatchWsManager {
     }
 
     const since = useMatchStore.getState().lastAppliedSeq;
+    const token = useAuthStore.getState().token;
     useMatchStore.getState().setConnectionState(since > 0 ? 'CATCHING_UP' : 'RECONNECTING');
 
-    const ws = new WebSocket(`${WS_URL}/ws?matchId=${encodeURIComponent(this.matchId)}&since=${since}`);
+    const tokenQuery = token ? `&token=${encodeURIComponent(token)}` : '';
+    const ws = new WebSocket(
+      `${WS_URL}/ws?matchId=${encodeURIComponent(this.matchId)}&since=${since}${tokenQuery}`
+    );
     this.ws = ws;
 
     ws.onopen = () => {
@@ -192,6 +197,17 @@ class MatchWsManager {
           store.bumpChatTick();
         } else if (event.type === 'leaderboard') {
           store.bumpLeaderboardTick();
+        } else if (
+          event.type === 'fan_joined' ||
+          event.type === 'fan_left' ||
+          event.type === 'reaction_updated' ||
+          event.type === 'poll_created' ||
+          event.type === 'poll_vote_updated' ||
+          event.type === 'poll_closed' ||
+          event.type === 'fan_activity' ||
+          event.type === 'fan_badge_awarded'
+        ) {
+          store.bumpArenaTick();
         }
       } catch {
         // Ignore malformed frames safely
