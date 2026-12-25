@@ -244,6 +244,8 @@ class DemoSimulator {
   private lockClient: pg.PoolClient | null = null;
   private hasLock = false;
   private timer: NodeJS.Timeout | null = null;
+  private standbyTimer: NodeJS.Timeout | null = null;
+  private stopping = false;
   private ticking = false;
   private lastTickAt: string | null = null;
   private lastError: string | null = null;
@@ -254,15 +256,59 @@ class DemoSimulator {
       return;
     }
 
+    this.stopping = false;
     await this.tryAcquireAndRun();
   }
 
+  private scheduleStandbyRetry(): void {
+    if (this.stopping || this.hasLock || this.standbyTimer) return;
+    this.standbyTimer = setInterval(() => {
+      if (this.stopping || this.hasLock) {
+        this.clearStandbyTimer();
+        return;
+      }
+      void this.tryAcquireAndRun();
+    }, 10_000);
+  }
+
+  private clearStandbyTimer(): void {
+    if (this.standbyTimer) {
+      clearInterval(this.standbyTimer);
+      this.standbyTimer = null;
+    }
+  }
+
+  private handleLockLost(err?: unknown): void {
+    if (err) {
+      logger.warn({ err }, 'Simulator advisory lock client error; entering standby');
+    }
+    this.hasLock = false;
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+    if (this.lockClient) {
+      try {
+        this.lockClient.release(true);
+      } catch {
+        // ignore release error on broken client
+      }
+      this.lockClient = null;
+    }
+    this.scheduleStandbyRetry();
+  }
+
   private async tryAcquireAndRun(): Promise<void> {
+    if (this.stopping || this.hasLock) return;
     try {
       this.lockClient = await pool.connect();
       this.lockClient.on('error', (err) => {
-        logger.warn({ err }, 'Simulator advisory lock client error');
-        this.hasLock = false;
+        this.handleLockLost(err);
+      });
+      this.lockClient.on('end', () => {
+        if (!this.stopping && this.hasLock) {
+          this.handleLockLost(new Error('Advisory lock connection ended'));
+        }
       });
 
       const res = await this.lockClient.query<{ acquired: boolean }>(
@@ -275,20 +321,34 @@ class DemoSimulator {
         logger.info('Another API instance holds the demo simulator advisory lock; standing by');
         this.lockClient.release();
         this.lockClient = null;
+        this.scheduleStandbyRetry();
         return;
       }
 
+      this.clearStandbyTimer();
       logger.info(
         { intervalMs: env.SIMULATOR_INTERVAL_MS },
         'Acquired demo simulator advisory lock; starting continuous simulation'
       );
 
+      if (this.timer) {
+        clearInterval(this.timer);
+      }
       this.timer = setInterval(() => {
         void this.tick();
       }, env.SIMULATOR_INTERVAL_MS);
     } catch (err) {
       this.lastError = err instanceof Error ? err.message : 'Failed to start simulator';
       logger.error({ err }, 'Failed to acquire simulator advisory lock');
+      if (this.lockClient) {
+        try {
+          this.lockClient.release(true);
+        } catch {
+          // ignore
+        }
+        this.lockClient = null;
+      }
+      this.scheduleStandbyRetry();
     }
   }
 
@@ -319,6 +379,8 @@ class DemoSimulator {
   }
 
   async stop(): Promise<void> {
+    this.stopping = true;
+    this.clearStandbyTimer();
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;

@@ -12,6 +12,8 @@ class PubSubService {
   private localEmitter = new EventEmitter();
   private subscribedChannels = new Set<string>();
   private redisConnected = false;
+  private pubReady = false;
+  private subReady = false;
   private lastError: string | null = null;
 
   // In-memory rate limit fallback when Redis is unavailable
@@ -42,17 +44,39 @@ class PubSubService {
       });
 
       this.pubClient.on('error', (err) => {
+        this.pubReady = false;
         this.redisConnected = false;
         this.lastError = err.message;
       });
       this.subClient.on('error', (err) => {
+        this.subReady = false;
         this.redisConnected = false;
         this.lastError = err.message;
       });
 
+      this.pubClient.on('close', () => {
+        this.pubReady = false;
+        this.redisConnected = false;
+      });
+      this.subClient.on('close', () => {
+        this.subReady = false;
+        this.redisConnected = false;
+      });
+
       this.pubClient.on('ready', () => {
-        this.redisConnected = true;
-        this.lastError = null;
+        this.pubReady = true;
+        this.redisConnected = this.pubReady && this.subReady;
+        if (this.redisConnected) this.lastError = null;
+      });
+      this.subClient.on('ready', () => {
+        this.subReady = true;
+        this.redisConnected = this.pubReady && this.subReady;
+        if (this.redisConnected) this.lastError = null;
+        for (const channel of this.subscribedChannels) {
+          void this.subClient?.subscribe(channel).catch((err) => {
+            logger.warn({ err, channel }, 'Redis re-subscribe failed');
+          });
+        }
       });
 
       this.subClient.on('message', (channel, message) => {
@@ -65,6 +89,8 @@ class PubSubService {
       });
 
       await Promise.all([this.pubClient.connect(), this.subClient.connect()]);
+      this.pubReady = true;
+      this.subReady = true;
       this.redisConnected = true;
       this.lastError = null;
       logger.info('Connected to Redis Pub/Sub');

@@ -67,9 +67,11 @@ export class MatchWebSocketServer {
 
   private isOriginAllowed(request: IncomingMessage): boolean {
     if (env.NODE_ENV !== 'production') return true;
-    const origin = request.headers.origin;
+    const origin = request.headers.origin?.trim().replace(/\/$/, '');
     if (!origin) return true; // Allow non-browser / load-test clients
-    const allowed = env.FRONTEND_ORIGIN.split(',').map((s) => s.trim());
+    const allowed = env.FRONTEND_ORIGIN.split(',')
+      .map((s) => s.trim().replace(/\/$/, ''))
+      .filter(Boolean);
     return allowed.includes('*') || allowed.includes(origin);
   }
 

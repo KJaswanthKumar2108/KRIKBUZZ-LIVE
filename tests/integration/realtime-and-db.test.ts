@@ -140,4 +140,32 @@ describe('Realtime WebSocket Replay & DB Integration Tests', () => {
     ws.close();
     expect(demoEvents).toEqual(['demo']);
   });
+
+  it('recovers demo simulator advisory lock after an overlapping instance releases it', async () => {
+    const { pool } = await import('../../apps/api/src/database/client.js');
+    const { demoSimulator } = await import('../../apps/api/src/simulator/demo-simulator.js');
+
+    const holder = await pool.connect();
+    try {
+      const lockRes = await holder.query<{ acquired: boolean }>(
+        'SELECT pg_try_advisory_lock(928374651) AS acquired'
+      );
+      expect(lockRes.rows[0]?.acquired).toBe(true);
+
+      await demoSimulator.start();
+      expect(demoSimulator.getStatus().hasAdvisoryLock).toBe(false);
+      expect(demoSimulator.getStatus().running).toBe(false);
+
+      // Simulate old instance releasing lock on shutdown
+      await holder.query('SELECT pg_advisory_unlock(928374651)');
+      await (demoSimulator as unknown as { tryAcquireAndRun: () => Promise<void> }).tryAcquireAndRun();
+
+      expect(demoSimulator.getStatus().hasAdvisoryLock).toBe(true);
+      expect(demoSimulator.getStatus().running).toBe(true);
+    } finally {
+      await demoSimulator.stop();
+      await holder.query('SELECT pg_advisory_unlock(928374651)').catch(() => {});
+      holder.release();
+    }
+  });
 });

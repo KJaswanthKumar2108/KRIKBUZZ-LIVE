@@ -276,7 +276,7 @@ class MatchWsManager {
 
   private scheduleReconnect(): void {
     if (this.reconnectTimer !== null) return;
-    const base = Math.min(15000, 500 * Math.pow(1.6, this.attempt));
+    const base = Math.min(30000, 500 * Math.pow(1.6, this.attempt));
     const jitter = Math.random() * 400;
     this.attempt += 1;
 

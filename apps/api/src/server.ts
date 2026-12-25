@@ -27,14 +27,22 @@ export async function buildServer() {
     trustProxy: true,
   });
 
-  const allowedOrigins = env.FRONTEND_ORIGIN.split(',').map((o) => o.trim());
+  const allowedOrigins = env.FRONTEND_ORIGIN.split(',')
+    .map((o) => o.trim().replace(/\/$/, ''))
+    .filter(Boolean);
   await app.register(cors, {
     origin: (origin, cb) => {
-      if (!origin || env.NODE_ENV !== 'production' || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+      const normalizedOrigin = origin?.replace(/\/$/, '');
+      if (
+        !normalizedOrigin ||
+        env.NODE_ENV !== 'production' ||
+        allowedOrigins.includes('*') ||
+        allowedOrigins.includes(normalizedOrigin)
+      ) {
         cb(null, true);
         return;
       }
-      cb(new Error('Not allowed by CORS'), false);
+      cb(Object.assign(new Error('Not allowed by CORS'), { statusCode: 403 }), false);
     },
     credentials: true,
   });
