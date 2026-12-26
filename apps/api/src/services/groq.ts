@@ -70,10 +70,13 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
     };
   }
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 6000);
+  const deadlineMs = start + (options.timeoutMs ?? 8000);
 
   const sendCompletion = async (useJsonMode: boolean): Promise<Response> => {
+    const remainingMs = Math.max(500, deadlineMs - Date.now());
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), remainingMs);
+
     const body: Record<string, unknown> = {
       model: env.GROQ_MODEL,
       messages: [
@@ -94,24 +97,71 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
       body.response_format = { type: 'json_object' };
     }
 
-    return fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${env.GROQ_API_KEY}`,
-      },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
+    try {
+      return await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${env.GROQ_API_KEY}`,
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
   };
 
   try {
     let usedJsonFallback = false;
+    let attempt = 1;
+
+    logger.info(
+      {
+        operationType: options.operationType,
+        matchId: options.matchId ?? null,
+        model: env.GROQ_MODEL,
+        jsonMode: Boolean(options.jsonMode),
+      },
+      'Groq completion request started'
+    );
+
     let res = await sendCompletion(Boolean(options.jsonMode));
 
     if (res.status === 400 && options.jsonMode) {
       usedJsonFallback = true;
+      attempt += 1;
+      logger.warn(
+        {
+          operationType: options.operationType,
+          matchId: options.matchId ?? null,
+          model: env.GROQ_MODEL,
+          httpStatus: res.status,
+          attempt,
+        },
+        'Groq HTTP 400 in jsonMode; retrying with prompt-enforced JSON'
+      );
       res = await sendCompletion(false);
+    } else if ((res.status === 429 || res.status >= 500) && deadlineMs - Date.now() > 1200) {
+      const retryAfterSec = Number(res.headers.get('retry-after') ?? '0');
+      const backoffMs =
+        Number.isFinite(retryAfterSec) && retryAfterSec > 0
+          ? Math.min(1500, Math.round(retryAfterSec * 1000))
+          : 600;
+      attempt += 1;
+      logger.warn(
+        {
+          operationType: options.operationType,
+          matchId: options.matchId ?? null,
+          model: env.GROQ_MODEL,
+          httpStatus: res.status,
+          backoffMs,
+          attempt,
+        },
+        'Groq transient error; retrying once'
+      );
+      await new Promise((r) => setTimeout(r, backoffMs));
+      res = await sendCompletion(Boolean(options.jsonMode));
     }
 
     const durationMs = Date.now() - start;
@@ -119,13 +169,35 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
       const errorMsg = `Groq HTTP ${res.status}: ${errText.slice(0, 120)}`;
+      const errorCategory =
+        res.status === 429
+          ? 'rate_limited'
+          : res.status === 400
+            ? 'bad_request'
+            : res.status >= 500
+              ? 'provider_5xx'
+              : 'http_error';
+
+      logger.warn(
+        {
+          operationType: options.operationType,
+          matchId: options.matchId ?? null,
+          model: env.GROQ_MODEL,
+          httpStatus: res.status,
+          errorCategory,
+          attempt,
+          durationMs,
+        },
+        'Groq completion failed'
+      );
+
       await recordAuditLog({
         operationType: options.operationType,
         matchId: options.matchId,
         status: 'error',
         durationMs,
         fallbackUsed: true,
-        metadata: { httpStatus: res.status, model: env.GROQ_MODEL, jsonModeFallback: usedJsonFallback },
+        metadata: { httpStatus: res.status, errorCategory, model: env.GROQ_MODEL, jsonModeFallback: usedJsonFallback },
       });
       return { ok: false, content: null, durationMs, error: errorMsg };
     }
@@ -136,6 +208,16 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
     const content = json.choices?.[0]?.message?.content?.trim() ?? null;
 
     if (!content) {
+      logger.warn(
+        {
+          operationType: options.operationType,
+          matchId: options.matchId ?? null,
+          model: env.GROQ_MODEL,
+          errorCategory: 'empty_content',
+          durationMs,
+        },
+        'Groq returned empty content'
+      );
       await recordAuditLog({
         operationType: options.operationType,
         matchId: options.matchId,
@@ -146,6 +228,18 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
       });
       return { ok: false, content: null, durationMs, error: 'Empty Groq response' };
     }
+
+    logger.info(
+      {
+        operationType: options.operationType,
+        matchId: options.matchId ?? null,
+        model: env.GROQ_MODEL,
+        httpStatus: res.status,
+        attempt,
+        durationMs,
+      },
+      'Groq completion succeeded'
+    );
 
     await recordAuditLog({
       operationType: options.operationType,
@@ -159,17 +253,30 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
     return { ok: true, content, durationMs };
   } catch (err) {
     const durationMs = Date.now() - start;
+    const isTimeout = err instanceof Error && err.name === 'AbortError';
+    const errorCategory = isTimeout ? 'timeout' : 'network_error';
     const errorMsg = err instanceof Error ? err.message : 'Groq request failed';
+
+    logger.warn(
+      {
+        operationType: options.operationType,
+        matchId: options.matchId ?? null,
+        model: env.GROQ_MODEL,
+        errorCategory,
+        err: errorMsg,
+        durationMs,
+      },
+      'Groq completion threw exception'
+    );
+
     await recordAuditLog({
       operationType: options.operationType,
       matchId: options.matchId,
       status: 'error',
       durationMs,
       fallbackUsed: true,
-      metadata: { error: errorMsg, model: env.GROQ_MODEL },
+      metadata: { error: errorMsg, errorCategory, model: env.GROQ_MODEL },
     });
     return { ok: false, content: null, durationMs, error: errorMsg };
-  } finally {
-    clearTimeout(timeout);
   }
 }

@@ -16,6 +16,8 @@ import { db } from '../../database/client.js';
 import { balls, matches, matchState } from '../../database/schema.js';
 import { callGroq, isGroqConfigured, logAiAudit, type GroqCompletionOptions, type GroqCompletionResult } from '../../services/groq.js';
 import { fetchCycleBalls } from '../matches/pulse-service.js';
+import { env } from '../../config/env.js';
+import { logger } from '../../utils/logger.js';
 
 export type GroqCaller = (opts: GroqCompletionOptions) => Promise<GroqCompletionResult>;
 
@@ -36,6 +38,60 @@ function extractJsonObject(raw: string): Record<string, unknown> {
     throw new Error('Expected JSON object');
   }
   return parsed as Record<string, unknown>;
+}
+
+function toReadableStringList(val: unknown, maxItems = 5): string[] {
+  if (!Array.isArray(val)) return [];
+  return val
+    .slice(0, maxItems)
+    .map((item) => {
+      if (typeof item === 'string') return item.trim();
+      if (item && typeof item === 'object') {
+        const obj = item as Record<string, unknown>;
+        const parts = ['title', 'phase', 'summary', 'description', 'detail', 'text']
+          .map((k) => (typeof obj[k] === 'string' ? obj[k] : ''))
+          .filter(Boolean);
+        return parts.join(': ').trim();
+      }
+      return String(item ?? '').trim();
+    })
+    .filter(Boolean);
+}
+
+function compactContextForPrompt(context: CompanionContext) {
+  return {
+    matchId: context.matchId,
+    matchName: context.matchName,
+    status: context.status,
+    innings: context.innings,
+    battingTeam: context.battingTeam,
+    bowlingTeam: context.bowlingTeam,
+    totalRuns: context.totalRuns,
+    wickets: context.wickets,
+    overs: context.overs,
+    ballsRemaining: context.ballsRemaining,
+    wicketsRemaining: context.wicketsRemaining,
+    currentRunRate: context.currentRunRate,
+    target: context.target,
+    runsRequired: context.runsRequired,
+    requiredRunRate: context.requiredRunRate,
+    striker: context.striker,
+    nonStriker: context.nonStriker,
+    currentBowler: context.currentBowler,
+    partnership: context.partnership,
+    recentDeliveries: context.recentDeliveries,
+    topBatters: context.topBatters,
+    topBowlers: context.topBowlers,
+    matchPulse: {
+      winProbability: context.matchPulse.winProbability,
+      momentum: context.matchPulse.momentum,
+      pressure: context.matchPulse.pressure,
+      explanation: context.matchPulse.explanation,
+      keyMoments: context.matchPulse.keyMoments.slice(0, 5),
+      highestSwing: context.matchPulse.highestSwing,
+      observations: context.matchPulse.observations,
+    },
+  };
 }
 
 const INJECTION_OR_UNSUPPORTED_PATTERNS = [
@@ -244,7 +300,7 @@ Respond ONLY with valid JSON:
   const userPrompt = JSON.stringify({
     question,
     recentConversation: history.slice(-4),
-    matchContext: context,
+    matchContext: compactContextForPrompt(context),
   });
 
   const res = await groqCaller({
@@ -353,8 +409,12 @@ export async function generateCompanionSummary(
   groqCaller: GroqCaller = callGroq,
   providerConfiguredOverride?: boolean
 ): Promise<{ statusCode: 200 | 503; body: CompanionSummaryResponse | Record<string, unknown> }> {
+  const startedAt = Date.now();
+  logger.info({ matchId, model: env.GROQ_MODEL }, 'Companion summary request started');
+
   const context = await buildCompanionContext(matchId);
   if (!context || context.recentDeliveries.length === 0) {
+    logger.info({ matchId, durationMs: Date.now() - startedAt }, 'Companion summary insufficient data');
     return {
       statusCode: 200,
       body: CompanionSummaryResponseSchema.parse({
@@ -371,6 +431,11 @@ export async function generateCompanionSummary(
 
   const groqReady = providerConfiguredOverride ?? isGroqConfigured();
   if (!groqReady) {
+    logger.warn(
+      { matchId, model: env.GROQ_MODEL, errorCategory: 'not_configured', durationMs: Date.now() - startedAt },
+      'Companion summary aborted: Groq API key not configured'
+    );
+    await logAiAudit('companion', 'fallback', 0, true, matchId, { reason: 'provider_not_configured' });
     return {
       statusCode: 503,
       body: {
@@ -392,7 +457,7 @@ Never invent events or stats. Respond ONLY with valid JSON:
   "bowlingHighlights": ["bowler highlight 1"],
   "situation": "Current match situation"
 }`;
-  const summaryUserPrompt = JSON.stringify({ matchContext: context });
+  const summaryUserPrompt = JSON.stringify({ matchContext: compactContextForPrompt(context) });
 
   const res = await groqCaller({
     operationType: 'companion',
@@ -406,6 +471,16 @@ Never invent events or stats. Respond ONLY with valid JSON:
   });
 
   if (!res.ok || !res.content) {
+    logger.warn(
+      {
+        matchId,
+        model: env.GROQ_MODEL,
+        errorCategory: 'provider_error',
+        error: res.error ?? 'Unknown provider error',
+        durationMs: Date.now() - startedAt,
+      },
+      'Companion summary provider call failed'
+    );
     return {
       statusCode: 503,
       body: {
@@ -418,27 +493,57 @@ Never invent events or stats. Respond ONLY with valid JSON:
   }
 
   const parseSummaryResponse = (rawContent: string) => {
-    const parsed = extractJsonObject(rawContent);
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = extractJsonObject(rawContent);
+    } catch (err) {
+      throw Object.assign(new Error(err instanceof Error ? err.message : 'Malformed JSON'), {
+        category: 'json_parse_error',
+      });
+    }
     const summaryText = String(parsed.summary || '').trim();
     if (!summaryText) {
-      throw new Error('Missing summary');
+      throw Object.assign(new Error('Missing summary field'), {
+        category: 'zod_validation_error',
+      });
     }
-    return CompanionSummaryResponseSchema.parse({
-      summary: summaryText,
-      phases: Array.isArray(parsed.phases) ? parsed.phases.map(String) : [],
-      turningPoints: Array.isArray(parsed.turningPoints) ? parsed.turningPoints.map(String) : [],
-      bowlingHighlights: Array.isArray(parsed.bowlingHighlights)
-        ? parsed.bowlingHighlights.map(String)
-        : [],
-      situation: String(parsed.situation || ''),
-      provenance: 'verified_match_data',
-      isAiGenerated: true,
-    });
+    try {
+      return CompanionSummaryResponseSchema.parse({
+        summary: summaryText,
+        phases: toReadableStringList(parsed.phases, 5),
+        turningPoints: toReadableStringList(parsed.turningPoints, 5),
+        bowlingHighlights: toReadableStringList(parsed.bowlingHighlights, 5),
+        situation: String(parsed.situation || ''),
+        provenance: 'verified_match_data',
+        isAiGenerated: true,
+      });
+    } catch (err) {
+      throw Object.assign(new Error(err instanceof Error ? err.message : 'Zod validation failed'), {
+        category: 'zod_validation_error',
+      });
+    }
   };
 
   try {
-    return { statusCode: 200, body: parseSummaryResponse(res.content) };
-  } catch {
+    const validated = parseSummaryResponse(res.content);
+    logger.info(
+      { matchId, model: env.GROQ_MODEL, durationMs: Date.now() - startedAt },
+      'Companion summary succeeded'
+    );
+    return { statusCode: 200, body: validated };
+  } catch (err) {
+    const firstCategory = (err as { category?: string })?.category ?? 'parse_error';
+    logger.warn(
+      {
+        matchId,
+        model: env.GROQ_MODEL,
+        errorCategory: firstCategory,
+        error: err instanceof Error ? err.message : 'Parse error',
+        retryAttempt: 1,
+      },
+      'Companion summary response parse/validation failed; retrying once'
+    );
+
     const retryRes = await groqCaller({
       operationType: 'companion',
       matchId,
@@ -451,10 +556,36 @@ Never invent events or stats. Respond ONLY with valid JSON:
     });
     if (retryRes.ok && retryRes.content) {
       try {
-        return { statusCode: 200, body: parseSummaryResponse(retryRes.content) };
-      } catch {
-        // Fall through to honest 503
+        const validated = parseSummaryResponse(retryRes.content);
+        logger.info(
+          { matchId, model: env.GROQ_MODEL, retryAttempt: 1, durationMs: Date.now() - startedAt },
+          'Companion summary succeeded on retry'
+        );
+        return { statusCode: 200, body: validated };
+      } catch (retryErr) {
+        const retryCategory = (retryErr as { category?: string })?.category ?? 'parse_error';
+        logger.warn(
+          {
+            matchId,
+            model: env.GROQ_MODEL,
+            errorCategory: retryCategory,
+            error: retryErr instanceof Error ? retryErr.message : 'Retry parse error',
+            durationMs: Date.now() - startedAt,
+          },
+          'Companion summary retry failed validation'
+        );
       }
+    } else {
+      logger.warn(
+        {
+          matchId,
+          model: env.GROQ_MODEL,
+          errorCategory: 'provider_retry_failed',
+          error: retryRes.error ?? 'Provider retry failed',
+          durationMs: Date.now() - startedAt,
+        },
+        'Companion summary retry provider call failed'
+      );
     }
     return {
       statusCode: 503,
