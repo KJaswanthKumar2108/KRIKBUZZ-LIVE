@@ -14,6 +14,7 @@ import { fantasyRoutes } from './modules/fantasy/routes.js';
 import { createArenaRoutes } from './modules/arena/routes.js';
 import { createDiagnosticsRoutes } from './modules/ai/diagnostics.js';
 import { pubsub } from './services/pubsub.js';
+import { diagnoseRedisDns } from './services/redis-dns-diagnostic.js';
 import { demoSimulator } from './simulator/demo-simulator.js';
 import { commentaryWorker } from './workers/commentary.js';
 import { outboxPublisher } from './workers/outbox.js';
@@ -82,6 +83,7 @@ async function start(): Promise<void> {
   try {
     await runMigrations();
     await ensureDemoMatchAndAdmin();
+    await diagnoseRedisDns(env.REDIS_URL);
     await pubsub.init();
 
     const { app, wsServer } = await buildServer();
