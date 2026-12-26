@@ -73,22 +73,28 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 6000);
 
-  try {
+  const sendCompletion = async (useJsonMode: boolean): Promise<Response> => {
     const body: Record<string, unknown> = {
       model: env.GROQ_MODEL,
       messages: [
-        { role: 'system', content: options.systemPrompt },
+        {
+          role: 'system',
+          content:
+            options.jsonMode && !useJsonMode
+              ? `${options.systemPrompt}\n\nReturn ONLY a single valid JSON object with no markdown fences or extra text.`
+              : options.systemPrompt,
+        },
         { role: 'user', content: options.userPrompt },
       ],
       temperature: options.temperature ?? 0.4,
       max_tokens: options.maxTokens ?? 160,
     };
 
-    if (options.jsonMode) {
+    if (useJsonMode) {
       body.response_format = { type: 'json_object' };
     }
 
-    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    return fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -97,6 +103,16 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
       body: JSON.stringify(body),
       signal: controller.signal,
     });
+  };
+
+  try {
+    let usedJsonFallback = false;
+    let res = await sendCompletion(Boolean(options.jsonMode));
+
+    if (res.status === 400 && options.jsonMode) {
+      usedJsonFallback = true;
+      res = await sendCompletion(false);
+    }
 
     const durationMs = Date.now() - start;
 
@@ -109,7 +125,7 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
         status: 'error',
         durationMs,
         fallbackUsed: true,
-        metadata: { httpStatus: res.status, model: env.GROQ_MODEL },
+        metadata: { httpStatus: res.status, model: env.GROQ_MODEL, jsonModeFallback: usedJsonFallback },
       });
       return { ok: false, content: null, durationMs, error: errorMsg };
     }
@@ -126,7 +142,7 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
         status: 'error',
         durationMs,
         fallbackUsed: true,
-        metadata: { reason: 'empty_content', model: env.GROQ_MODEL },
+        metadata: { reason: 'empty_content', model: env.GROQ_MODEL, jsonModeFallback: usedJsonFallback },
       });
       return { ok: false, content: null, durationMs, error: 'Empty Groq response' };
     }
@@ -137,7 +153,7 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
       status: 'success',
       durationMs,
       fallbackUsed: false,
-      metadata: { model: env.GROQ_MODEL },
+      metadata: { model: env.GROQ_MODEL, jsonModeFallback: usedJsonFallback },
     });
 
     return { ok: true, content, durationMs };

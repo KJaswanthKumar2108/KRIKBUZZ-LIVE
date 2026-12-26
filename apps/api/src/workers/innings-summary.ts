@@ -1,12 +1,31 @@
 import { formatOvers, type InningsState } from '@krikbuzz/cricket-engine';
 import { db } from '../database/client.js';
 import { inningsSummaries } from '../database/schema.js';
-import { callGroq, isGroqConfigured, logAiAudit } from '../services/groq.js';
+import { callGroq, isGroqConfigured, logAiAudit, type GroqCompletionOptions, type GroqCompletionResult } from '../services/groq.js';
 import { logger } from '../utils/logger.js';
+
+export interface InningsSummaryDeps {
+  groqCaller?: (opts: GroqCompletionOptions) => Promise<GroqCompletionResult>;
+  isConfigured?: () => boolean;
+  persistSummary?: (row: {
+    matchId: string;
+    innings: number;
+    battingTeam: string;
+    totalRuns: number;
+    wickets: number;
+    overs: string;
+    summaryText: string;
+    highlights: string[];
+    battingStats: unknown;
+    bowlingStats: unknown;
+    source: 'llm' | 'fallback';
+  }) => Promise<void>;
+}
 
 export async function generateInningsSummary(
   matchId: string,
-  inningsState: InningsState
+  inningsState: InningsState,
+  deps: InningsSummaryDeps = {}
 ): Promise<void> {
   try {
     const batters = Object.values(inningsState.batters)
@@ -37,8 +56,11 @@ export async function generateInningsSummary(
     let summaryText = highlights.join(' ');
     let source: 'llm' | 'fallback' = 'fallback';
 
-    if (isGroqConfigured()) {
-      const res = await callGroq({
+    const configured = (deps.isConfigured ?? isGroqConfigured)();
+    const groqCaller = deps.groqCaller ?? callGroq;
+
+    if (configured) {
+      const res = await groqCaller({
         operationType: 'innings_summary',
         matchId,
         systemPrompt:
@@ -53,8 +75,8 @@ export async function generateInningsSummary(
           topBowlers: bowlers.slice(0, 3),
         }),
         temperature: 0.3,
-        maxTokens: 120,
-        timeoutMs: 5000,
+        maxTokens: 250,
+        timeoutMs: 6000,
       });
 
       if (res.ok && res.content) {
@@ -67,22 +89,28 @@ export async function generateInningsSummary(
       });
     }
 
-    await db
-      .insert(inningsSummaries)
-      .values({
-        matchId,
-        innings: inningsState.innings,
-        battingTeam: inningsState.battingTeam,
-        totalRuns: inningsState.totalRuns,
-        wickets: inningsState.wickets,
-        overs,
-        summaryText,
-        highlights,
-        battingStats: batters,
-        bowlingStats: bowlers,
-        source,
-      })
-      .onConflictDoNothing();
+    const record = {
+      matchId,
+      innings: inningsState.innings,
+      battingTeam: inningsState.battingTeam,
+      totalRuns: inningsState.totalRuns,
+      wickets: inningsState.wickets,
+      overs,
+      summaryText,
+      highlights,
+      battingStats: batters,
+      bowlingStats: bowlers,
+      source,
+    };
+
+    if (deps.persistSummary) {
+      await deps.persistSummary(record);
+    } else {
+      await db
+        .insert(inningsSummaries)
+        .values(record)
+        .onConflictDoNothing();
+    }
   } catch (err) {
     logger.error({ err, matchId, innings: inningsState.innings }, 'Failed to generate innings summary');
   }

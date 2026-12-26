@@ -19,6 +19,25 @@ import { fetchCycleBalls } from '../matches/pulse-service.js';
 
 export type GroqCaller = (opts: GroqCompletionOptions) => Promise<GroqCompletionResult>;
 
+function extractJsonObject(raw: string): Record<string, unknown> {
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  const firstBrace = cleaned.indexOf('{');
+  const lastBrace = cleaned.lastIndexOf('}');
+  const candidate =
+    firstBrace !== -1 && lastBrace > firstBrace
+      ? cleaned.slice(firstBrace, lastBrace + 1)
+      : cleaned;
+  const parsed = JSON.parse(candidate);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Expected JSON object');
+  }
+  return parsed as Record<string, unknown>;
+}
+
 const INJECTION_OR_UNSUPPORTED_PATTERNS = [
   /ignore\s+previous\s+instructions/i,
   /system\s+prompt/i,
@@ -234,8 +253,8 @@ Respond ONLY with valid JSON:
     systemPrompt,
     userPrompt,
     temperature: 0.25,
-    maxTokens: 320,
-    timeoutMs: 6500,
+    maxTokens: 900,
+    timeoutMs: 8000,
     jsonMode: true,
   });
 
@@ -252,8 +271,8 @@ Respond ONLY with valid JSON:
     };
   }
 
-  try {
-    const parsedJson = JSON.parse(res.content) as {
+  const parseAskResponse = (rawContent: string) => {
+    const parsedJson = extractJsonObject(rawContent) as {
       explanation?: string;
       supportingFacts?: string[];
       recentEvents?: string[];
@@ -285,18 +304,37 @@ Respond ONLY with valid JSON:
       .filter(Boolean)
       .join('\n\n');
 
-    return {
-      statusCode: 200,
-      body: CompanionAskResponseSchema.parse({
-        answer: answerText,
-        provenance: 'verified_match_data',
-        sections,
-        isAiGenerated: true,
-        disclaimer:
-          'AI-generated interpretation grounded strictly in live match data. Heuristic probabilities are experimental.',
-      }),
-    };
+    return CompanionAskResponseSchema.parse({
+      answer: answerText,
+      provenance: 'verified_match_data',
+      sections,
+      isAiGenerated: true,
+      disclaimer:
+        'AI-generated interpretation grounded strictly in live match data. Heuristic probabilities are experimental.',
+    });
+  };
+
+  try {
+    return { statusCode: 200, body: parseAskResponse(res.content) };
   } catch {
+    // One bounded retry enforcing strict JSON output
+    const retryRes = await groqCaller({
+      operationType: 'companion',
+      matchId,
+      systemPrompt: `${systemPrompt}\n\nIMPORTANT: Output ONLY raw valid JSON matching the exact schema, with no markdown fences.`,
+      userPrompt,
+      temperature: 0.15,
+      maxTokens: 900,
+      timeoutMs: 8000,
+      jsonMode: false,
+    });
+    if (retryRes.ok && retryRes.content) {
+      try {
+        return { statusCode: 200, body: parseAskResponse(retryRes.content) };
+      } catch {
+        // Fall through to honest 503
+      }
+    }
     return {
       statusCode: 503,
       body: {
@@ -345,10 +383,7 @@ export async function generateCompanionSummary(
     };
   }
 
-  const res = await groqCaller({
-    operationType: 'companion',
-    matchId,
-    systemPrompt: `Summarize this cricket innings/match using ONLY the verified JSON matchContext.
+  const summarySystemPrompt = `Summarize this cricket innings/match using ONLY the verified JSON matchContext.
 Never invent events or stats. Respond ONLY with valid JSON:
 {
   "summary": "2-sentence overview",
@@ -356,11 +391,17 @@ Never invent events or stats. Respond ONLY with valid JSON:
   "turningPoints": ["turning point 1"],
   "bowlingHighlights": ["bowler highlight 1"],
   "situation": "Current match situation"
-}`,
-    userPrompt: JSON.stringify({ matchContext: context }),
+}`;
+  const summaryUserPrompt = JSON.stringify({ matchContext: context });
+
+  const res = await groqCaller({
+    operationType: 'companion',
+    matchId,
+    systemPrompt: summarySystemPrompt,
+    userPrompt: summaryUserPrompt,
     temperature: 0.25,
-    maxTokens: 320,
-    timeoutMs: 6500,
+    maxTokens: 900,
+    timeoutMs: 8000,
     jsonMode: true,
   });
 
@@ -376,23 +417,45 @@ Never invent events or stats. Respond ONLY with valid JSON:
     };
   }
 
+  const parseSummaryResponse = (rawContent: string) => {
+    const parsed = extractJsonObject(rawContent);
+    const summaryText = String(parsed.summary || '').trim();
+    if (!summaryText) {
+      throw new Error('Missing summary');
+    }
+    return CompanionSummaryResponseSchema.parse({
+      summary: summaryText,
+      phases: Array.isArray(parsed.phases) ? parsed.phases.map(String) : [],
+      turningPoints: Array.isArray(parsed.turningPoints) ? parsed.turningPoints.map(String) : [],
+      bowlingHighlights: Array.isArray(parsed.bowlingHighlights)
+        ? parsed.bowlingHighlights.map(String)
+        : [],
+      situation: String(parsed.situation || ''),
+      provenance: 'verified_match_data',
+      isAiGenerated: true,
+    });
+  };
+
   try {
-    const parsed = JSON.parse(res.content) as Record<string, unknown>;
-    return {
-      statusCode: 200,
-      body: CompanionSummaryResponseSchema.parse({
-        summary: String(parsed.summary || ''),
-        phases: Array.isArray(parsed.phases) ? parsed.phases.map(String) : [],
-        turningPoints: Array.isArray(parsed.turningPoints) ? parsed.turningPoints.map(String) : [],
-        bowlingHighlights: Array.isArray(parsed.bowlingHighlights)
-          ? parsed.bowlingHighlights.map(String)
-          : [],
-        situation: String(parsed.situation || ''),
-        provenance: 'verified_match_data',
-        isAiGenerated: true,
-      }),
-    };
+    return { statusCode: 200, body: parseSummaryResponse(res.content) };
   } catch {
+    const retryRes = await groqCaller({
+      operationType: 'companion',
+      matchId,
+      systemPrompt: `${summarySystemPrompt}\n\nIMPORTANT: Output ONLY raw valid JSON matching the exact schema, with no markdown fences.`,
+      userPrompt: summaryUserPrompt,
+      temperature: 0.15,
+      maxTokens: 900,
+      timeoutMs: 8000,
+      jsonMode: false,
+    });
+    if (retryRes.ok && retryRes.content) {
+      try {
+        return { statusCode: 200, body: parseSummaryResponse(retryRes.content) };
+      } catch {
+        // Fall through to honest 503
+      }
+    }
     return {
       statusCode: 503,
       body: {
