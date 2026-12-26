@@ -3,32 +3,57 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Redis } from 'ioredis';
 import WebSocket from 'ws';
 import type { WsServerEvent } from '@krikbuzz/shared';
-import { PubSubService } from '../../apps/api/src/services/pubsub.js';
+import { env } from '../../apps/api/src/config/env.js';
+import { getSafeRedisTargetInfo, PubSubService } from '../../apps/api/src/services/pubsub.js';
+import { AiCoordinator } from '../../apps/api/src/services/ai-coordinator.js';
 
-async function checkRedisReachable(): Promise<boolean> {
-  const url = (process.env.REDIS_URL || '').trim();
-  if (!url) return false;
+async function checkRedisReachable(): Promise<{ reachable: boolean; reason?: string }> {
+  const url = (process.env.REDIS_URL || env.REDIS_URL || '').trim();
+  if (!url) {
+    return { reachable: false, reason: 'REDIS_URL is not configured' };
+  }
 
+  const target = getSafeRedisTargetInfo(url);
   const client = new Redis(url, {
     lazyConnect: true,
-    connectTimeout: 2000,
-    maxRetriesPerRequest: 1,
+    connectTimeout: 10000,
+    enableReadyCheck: true,
+    maxRetriesPerRequest: 2,
     retryStrategy: () => null,
   });
-  client.on('error', () => {});
+
+  let lastSocketError: string | null = null;
+  client.on('error', (err: Error & { code?: string }) => {
+    lastSocketError = err.code ? `${err.code}: ${err.message}` : err.message;
+  });
 
   try {
     await client.connect();
     const pong = await client.ping();
-    return pong === 'PONG';
-  } catch {
-    return false;
+    if (pong === 'PONG') {
+      return { reachable: true };
+    }
+    return {
+      reachable: false,
+      reason: `Unexpected PING response from ${target.protocol}://${target.host}:${target.port}`,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Connection failed';
+    const detail = lastSocketError && msg === 'Connection is closed.' ? `${msg} (${lastSocketError})` : msg;
+    return {
+      reachable: false,
+      reason: `${target.protocol}://${target.host}:${target.port} -> ${detail}`,
+    };
   } finally {
     await client.quit().catch(() => {});
   }
 }
 
-const redisReachable = await checkRedisReachable();
+const preflight = await checkRedisReachable();
+if (!preflight.reachable) {
+  console.warn(`[G1 Redis Multi-Instance] Skipping external Redis tests: ${preflight.reason}`);
+}
+const redisReachable = preflight.reachable;
 
 function spawnApiInstance(): Promise<{
   proc: ChildProcess;
@@ -83,7 +108,7 @@ function spawnApiInstance(): Promise<{
     const timer = setTimeout(() => {
       proc.kill();
       reject(new Error('Timed out waiting for spawned API instance'));
-    }, 10000);
+    }, 15000);
 
     proc.on('message', (msg: { type?: string; port?: string }) => {
       if (msg?.type === 'ready' && msg.port) {
@@ -268,6 +293,43 @@ describe.skipIf(!redisReachable)('G1: Redis Pub/Sub Multi-Instance Verification'
     } finally {
       ws?.close();
       await Promise.allSettled([procA.close(), procB.close()]);
+    }
+  });
+
+  it('shares AI circuit breaker and commentary interval gate across two independent AiCoordinator instances via Redis', async () => {
+    const pubSubA = new PubSubService();
+    const pubSubB = new PubSubService();
+    const keyPrefix = `ai-g1-${Date.now()}`;
+
+    try {
+      await Promise.all([pubSubA.init(), pubSubB.init()]);
+      const cfg = () => ({
+        minCommentaryIntervalMs: 15000,
+        circuitFailureThreshold: 2,
+        circuitCooldownMs: 20000,
+        maxQueueSize: 5,
+        maxQueueWaitMs: 2000,
+        maxConcurrent: 2,
+        keyPrefix,
+      });
+      const coordA = new AiCoordinator(() => pubSubA.getCommandClient(), cfg);
+      const coordB = new AiCoordinator(() => pubSubB.getCommandClient(), cfg);
+
+      // Interval gate: A claims slot, B must be throttled via Redis
+      const resA = await coordA.execute({ priority: 2, operationType: 'commentary' }, async () => 'ok');
+      const resB = await coordB.execute({ priority: 2, operationType: 'commentary' }, async () => 'blocked');
+      expect(resA.executed).toBe(true);
+      expect(resA.redisCoordinated).toBe(true);
+      expect(resB.executed).toBe(false);
+      expect(resB.skippedReason).toBe('interval_throttled');
+
+      // Circuit breaker: A records 429, B sees circuit_open via Redis
+      await coordA.recordFailure(429, 10000);
+      const blockedByCb = await coordB.execute({ priority: 2, operationType: 'commentary' }, async () => 'blocked');
+      expect(blockedByCb.executed).toBe(false);
+      expect(blockedByCb.skippedReason).toBe('circuit_open');
+    } finally {
+      await Promise.allSettled([pubSubA.close(), pubSubB.close()]);
     }
   });
 });

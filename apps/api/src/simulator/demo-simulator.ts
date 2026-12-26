@@ -205,6 +205,18 @@ export async function commitDelivery(
   void publishMatchPulseUpdate(matchId, txResult.applied.nextState);
   void dispatchAlertsForDelivery(txResult.prevEngineState, txResult.applied);
 
+  const activeInnings =
+    txResult.applied.nextState.currentInnings === 1
+      ? txResult.applied.nextState.innings1
+      : txResult.applied.nextState.innings2;
+  const batterStats = activeInnings?.batters[txResult.applied.batter];
+  const prevBatterRuns = (batterStats?.runs ?? 0) - txResult.applied.runsBat;
+  const currBatterRuns = batterStats?.runs ?? 0;
+  const isMilestone =
+    txResult.applied.runsBat > 0 &&
+    ((prevBatterRuns < 50 && currBatterRuns >= 50) ||
+      (prevBatterRuns < 100 && currBatterRuns >= 100));
+
   commentaryWorker.enqueue({
     matchId,
     seq: txResult.applied.seq,
@@ -221,6 +233,10 @@ export async function commitDelivery(
     isWicket: txResult.applied.isWicket,
     wicketType: txResult.applied.wicketType,
     dismissedPlayer: txResult.applied.dismissedPlayer,
+    totalRunsSnapshot: activeInnings?.totalRuns,
+    wicketsSnapshot: activeInnings?.wickets,
+    batterRuns: currBatterRuns,
+    isMilestone,
   });
 
   if (txResult.applied.inningsCompleted && txResult.applied.completedInningsNumber) {

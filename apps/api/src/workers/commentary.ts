@@ -1,8 +1,10 @@
 import { and, eq } from 'drizzle-orm';
 import type { ExtraType, WicketType, WsCommentaryEvent } from '@krikbuzz/shared';
+import { env } from '../config/env.js';
 import { db } from '../database/client.js';
 import { balls, commentary } from '../database/schema.js';
 import { callGroq, isGroqConfigured, logAiAudit } from '../services/groq.js';
+import { aiCoordinator } from '../services/ai-coordinator.js';
 import { pubsub } from '../services/pubsub.js';
 import { logger } from '../utils/logger.js';
 
@@ -22,35 +24,72 @@ export interface CommentaryTask {
   isWicket: boolean;
   wicketType: WicketType;
   dismissedPlayer: string | null;
+  totalRunsSnapshot?: number;
+  wicketsSnapshot?: number;
+  oversSnapshot?: string;
+  currentRunRate?: number;
+  requiredRunRate?: number | null;
+  target?: number | null;
+  batterRuns?: number;
+  isMilestone?: boolean;
 }
 
-const MAX_QUEUE_SIZE = 50;
+export function classifyCommentaryImportance(task: CommentaryTask): 'important' | 'routine' {
+  if (
+    task.isWicket ||
+    task.runsBat === 4 ||
+    task.runsBat === 6 ||
+    task.isMilestone ||
+    (task.isLegal && task.ballInOver === 6)
+  ) {
+    return 'important';
+  }
+  return 'routine';
+}
+
+const MAX_QUEUE_SIZE = 20;
 const CONCURRENCY = 2;
 
 export function buildFallbackCommentary(task: CommentaryTask): string {
   const { batter, bowler, runsBat, extras, extraType, isWicket, wicketType, seq } = task;
   const pick = (options: string[]) => options[seq % options.length];
 
+  const contextSuffix =
+    task.totalRunsSnapshot !== undefined && task.wicketsSnapshot !== undefined
+      ? ` Score moves to ${task.totalRunsSnapshot}/${task.wicketsSnapshot}${task.oversSnapshot ? ` (${task.oversSnapshot} ov)` : ''}${
+          task.requiredRunRate != null ? `, RRR ${task.requiredRunRate.toFixed(2)}` : ''
+        }.`
+      : '';
+
+  if (task.isMilestone && task.batterRuns !== undefined) {
+    const milestoneLabel = task.batterRuns >= 100 ? '100' : '50';
+    return `${batter} reaches a fine ${milestoneLabel} (${task.batterRuns}) off ${bowler}!${contextSuffix}`;
+  }
+
   if (isWicket) {
     if (wicketType === 'bowled') {
-      return pick([
-        `Clean bowled! ${bowler} crashes through ${batter}'s defence!`,
-        `Timber! ${bowler} rattles the stumps and ${batter} has to walk back.`,
-      ]);
+      return (
+        pick([
+          `Clean bowled! ${bowler} crashes through ${batter}'s defence!`,
+          `Timber! ${bowler} rattles the stumps and ${batter} has to walk back.`,
+        ]) + contextSuffix
+      );
     }
     if (wicketType === 'caught') {
-      return pick([
-        `Out! ${batter} mistimes the lofted shot and is caught off ${bowler}!`,
-        `Taken! ${bowler} gets the breakthrough as ${batter} finds the fielder.`,
-      ]);
+      return (
+        pick([
+          `Out! ${batter} mistimes the lofted shot and is caught off ${bowler}!`,
+          `Taken! ${bowler} gets the breakthrough as ${batter} finds the fielder.`,
+        ]) + contextSuffix
+      );
     }
     if (wicketType === 'lbw') {
-      return `Trapped in front! ${bowler} strikes ${batter} on the pads and the finger goes up.`;
+      return `Trapped in front! ${bowler} strikes ${batter} on the pads and the finger goes up.${contextSuffix}`;
     }
     if (wicketType === 'stumped') {
-      return `Quick glovework! ${batter} is stumped down the track off ${bowler}.`;
+      return `Quick glovework! ${batter} is stumped down the track off ${bowler}.${contextSuffix}`;
     }
-    return `Run out! Direct hit and ${batter} is short of the crease!`;
+    return `Run out! Direct hit and ${batter} is short of the crease!${contextSuffix}`;
   }
 
   if (extraType === 'wide') {
@@ -84,6 +123,16 @@ export function buildFallbackCommentary(task: CommentaryTask): string {
   if (runsBat === 1) {
     return `${batter} nudges ${bowler} into the gap for a brisk single.`;
   }
+  if (task.isLegal && task.ballInOver === 6 && task.totalRunsSnapshot !== undefined) {
+    const base =
+      runsBat === 6
+        ? `MAXIMUM! ${batter} finishes the over with a huge six off ${bowler}!`
+        : runsBat === 4
+          ? `FOUR! ${batter} ends the over with a crisp boundary off ${bowler}.`
+          : `End of over ${task.overNumber + 1}. ${batter} takes ${runsBat} off ${bowler}.`;
+    return `${base}${contextSuffix}`;
+  }
+
   return pick([
     `Dot ball. ${bowler} hits a tight length and ${batter} defends solidly.`,
     `No run. ${batter} leaves it alone outside off to ${bowler}.`,
@@ -92,18 +141,29 @@ export function buildFallbackCommentary(task: CommentaryTask): string {
 
 class CommentaryWorker {
   private queue: CommentaryTask[] = [];
+  private seenSeqs = new Set<string>();
   private activeCount = 0;
   private processedCount = 0;
   private fallbackCount = 0;
+  private llmCount = 0;
   private lastError: string | null = null;
   private running = true;
 
   enqueue(task: CommentaryTask): void {
     if (!this.running) return;
+    const key = `${task.matchId}:${task.seq}`;
+    if (this.seenSeqs.has(key)) return;
+    this.seenSeqs.add(key);
+    if (this.seenSeqs.size > 500) {
+      const oldestKey = this.seenSeqs.values().next().value;
+      if (oldestKey) this.seenSeqs.delete(oldestKey);
+    }
+
     if (this.queue.length >= MAX_QUEUE_SIZE) {
-      // Drop oldest pending item to keep queue bounded and feed unblocked
-      this.queue.shift();
-      logger.warn({ seq: task.seq }, 'Commentary queue full; dropped oldest pending task');
+      // Coalesce/drop oldest routine task first, or oldest task to keep queue bounded
+      const routineIdx = this.queue.findIndex((t) => classifyCommentaryImportance(t) === 'routine');
+      const dropped = routineIdx !== -1 ? this.queue.splice(routineIdx, 1)[0] : this.queue.shift();
+      logger.warn({ seq: dropped?.seq ?? task.seq }, 'Commentary queue full; dropped obsolete pending task');
     }
     this.queue.push(task);
     this.pump();
@@ -123,8 +183,13 @@ class CommentaryWorker {
   private async processTask(task: CommentaryTask): Promise<void> {
     let text = '';
     let source: 'llm' | 'fallback' = 'fallback';
+    const importance = classifyCommentaryImportance(task);
+    const shouldAttemptAi =
+      isGroqConfigured() &&
+      env.AI_COMMENTARY_MODE !== 'off' &&
+      importance === 'important';
 
-    if (isGroqConfigured()) {
+    if (shouldAttemptAi) {
       const systemPrompt =
         'You are a concise, lively T20 cricket commentator. Write exactly ONE short sentence (max 22 words) describing ONLY the provided delivery facts. Never invent career stats, match history, records, or unprovided context.';
       const userPrompt = JSON.stringify({
@@ -138,21 +203,28 @@ class CommentaryWorker {
         isLegal: task.isLegal,
         wicket: task.isWicket,
         wicketType: task.wicketType,
+        score:
+          task.totalRunsSnapshot !== undefined && task.wicketsSnapshot !== undefined
+            ? `${task.totalRunsSnapshot}/${task.wicketsSnapshot}`
+            : undefined,
       });
 
       const res = await callGroq({
         operationType: 'commentary',
         matchId: task.matchId,
+        priority: 2,
+        dedupeKey: `commentary:${task.matchId}:${task.seq}`,
         systemPrompt,
         userPrompt,
         temperature: 0.6,
-        maxTokens: 60,
+        maxTokens: 70,
         timeoutMs: 4500,
       });
 
       if (res.ok && res.content) {
         text = res.content.replace(/^["']|["']$/g, '').trim();
         source = 'llm';
+        this.llmCount += 1;
       } else {
         this.lastError = res.error ?? 'LLM commentary failed';
         text = buildFallbackCommentary(task);
@@ -163,10 +235,12 @@ class CommentaryWorker {
       text = buildFallbackCommentary(task);
       source = 'fallback';
       this.fallbackCount += 1;
-      await logAiAudit('commentary', 'fallback', 0, true, task.matchId, {
-        reason: 'groq_not_configured',
-        seq: task.seq,
-      });
+      if (!isGroqConfigured()) {
+        await logAiAudit('commentary', 'fallback', 0, true, task.matchId, {
+          reason: 'groq_not_configured',
+          seq: task.seq,
+        });
+      }
     }
 
     try {
@@ -209,15 +283,18 @@ class CommentaryWorker {
       activeWorkers: this.activeCount,
       concurrency: CONCURRENCY,
       processedCount: this.processedCount,
+      llmCount: this.llmCount,
       fallbackCount: this.fallbackCount,
       lastError: this.lastError,
       groqConfigured: isGroqConfigured(),
+      coordinator: aiCoordinator.getDiagnostics(),
     };
   }
 
   stop(): void {
     this.running = false;
     this.queue = [];
+    this.seenSeqs.clear();
   }
 }
 

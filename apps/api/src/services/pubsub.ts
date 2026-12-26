@@ -168,6 +168,13 @@ export class PubSubService {
     }
   }
 
+  getCommandClient(): Redis | null {
+    if (this.pubClient && this.redisConnected) {
+      return this.pubClient;
+    }
+    return null;
+  }
+
   getChannelName(matchId: string): string {
     return `match:${matchId}:events`;
   }
