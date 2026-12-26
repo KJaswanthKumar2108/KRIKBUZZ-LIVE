@@ -6,7 +6,48 @@ import { logger } from '../utils/logger.js';
 
 export type MatchEventListener = (event: WsServerEvent) => void;
 
-class PubSubService {
+export interface SafeRedisTargetInfo {
+  protocol: string;
+  host: string;
+  port: string;
+  tls: boolean;
+  hasAuth: boolean;
+}
+
+export function getSafeRedisTargetInfo(rawUrl: string): SafeRedisTargetInfo {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return {
+      protocol: parsed.protocol.replace(':', ''),
+      host: parsed.hostname || 'unknown',
+      port: parsed.port || (parsed.protocol === 'rediss:' ? '6380' : '6379'),
+      tls: parsed.protocol === 'rediss:',
+      hasAuth: Boolean(parsed.password || parsed.username),
+    };
+  } catch {
+    return {
+      protocol: 'invalid',
+      host: 'unparseable',
+      port: 'unknown',
+      tls: false,
+      hasAuth: false,
+    };
+  }
+}
+
+export type RedisClientFactory = (url: string, role: 'pub' | 'sub') => Redis;
+
+function defaultRedisFactory(url: string): Redis {
+  return new Redis(url, {
+    maxRetriesPerRequest: 2,
+    enableReadyCheck: true,
+    lazyConnect: true,
+    connectTimeout: 10000,
+    retryStrategy: (times) => Math.min(times * 500, 5000),
+  });
+}
+
+export class PubSubService {
   private pubClient: Redis | null = null;
   private subClient: Redis | null = null;
   private localEmitter = new EventEmitter();
@@ -15,44 +56,45 @@ class PubSubService {
   private pubReady = false;
   private subReady = false;
   private lastError: string | null = null;
+  private lastSocketError: string | null = null;
+  private configuredUrl = '';
 
   // In-memory rate limit fallback when Redis is unavailable
   private memoryRateLimits = new Map<string, number[]>();
 
-  constructor() {
+  constructor(private readonly createClient: RedisClientFactory = defaultRedisFactory) {
     this.localEmitter.setMaxListeners(500);
   }
 
-  async init(): Promise<void> {
-    if (!env.REDIS_URL) {
+  async init(redisUrlOverride?: string): Promise<void> {
+    const rawUrl = (redisUrlOverride ?? env.REDIS_URL).trim();
+    this.configuredUrl = rawUrl;
+    if (!rawUrl) {
       logger.warn('REDIS_URL not configured; using in-memory Pub/Sub and rate-limit fallback');
       return;
     }
 
-    try {
-      this.pubClient = new Redis(env.REDIS_URL, {
-        maxRetriesPerRequest: 2,
-        enableReadyCheck: true,
-        lazyConnect: true,
-        retryStrategy: (times) => Math.min(times * 500, 5000),
-      });
-      this.subClient = new Redis(env.REDIS_URL, {
-        maxRetriesPerRequest: 2,
-        enableReadyCheck: true,
-        lazyConnect: true,
-        retryStrategy: (times) => Math.min(times * 500, 5000),
-      });
+    const target = getSafeRedisTargetInfo(rawUrl);
+    logger.info({ redis: target }, 'Initializing Redis Pub/Sub clients');
 
-      this.pubClient.on('error', (err) => {
-        this.pubReady = false;
+    try {
+      this.pubClient = this.createClient(rawUrl, 'pub');
+      this.subClient = this.createClient(rawUrl, 'sub');
+
+      const handleClientError = (role: 'pub' | 'sub', err: Error & { code?: string }) => {
+        if (role === 'pub') this.pubReady = false;
+        else this.subReady = false;
         this.redisConnected = false;
-        this.lastError = err.message;
-      });
-      this.subClient.on('error', (err) => {
-        this.subReady = false;
-        this.redisConnected = false;
-        this.lastError = err.message;
-      });
+        this.lastSocketError = err.code ? `${err.code}: ${err.message}` : err.message;
+        this.lastError = this.lastSocketError;
+        logger.warn(
+          { role, code: err.code ?? null, err: err.message, redis: target },
+          'Redis client error'
+        );
+      };
+
+      this.pubClient.on('error', (err) => handleClientError('pub', err as Error & { code?: string }));
+      this.subClient.on('error', (err) => handleClientError('sub', err as Error & { code?: string }));
 
       this.pubClient.on('close', () => {
         this.pubReady = false;
@@ -63,15 +105,30 @@ class PubSubService {
         this.redisConnected = false;
       });
 
+      this.pubClient.on('reconnecting', (delayMs: number) => {
+        logger.info({ role: 'pub', delayMs, redis: target }, 'Redis publisher reconnecting');
+      });
+      this.subClient.on('reconnecting', (delayMs: number) => {
+        logger.info({ role: 'sub', delayMs, redis: target }, 'Redis subscriber reconnecting');
+      });
+
       this.pubClient.on('ready', () => {
         this.pubReady = true;
         this.redisConnected = this.pubReady && this.subReady;
-        if (this.redisConnected) this.lastError = null;
+        if (this.redisConnected) {
+          this.lastError = null;
+          this.lastSocketError = null;
+          logger.info({ redis: target }, 'Redis Pub/Sub ready');
+        }
       });
       this.subClient.on('ready', () => {
         this.subReady = true;
         this.redisConnected = this.pubReady && this.subReady;
-        if (this.redisConnected) this.lastError = null;
+        if (this.redisConnected) {
+          this.lastError = null;
+          this.lastSocketError = null;
+          logger.info({ redis: target }, 'Redis Pub/Sub ready');
+        }
         for (const channel of this.subscribedChannels) {
           void this.subClient?.subscribe(channel).catch((err) => {
             logger.warn({ err, channel }, 'Redis re-subscribe failed');
@@ -93,12 +150,19 @@ class PubSubService {
       this.subReady = true;
       this.redisConnected = true;
       this.lastError = null;
-      logger.info('Connected to Redis Pub/Sub');
+      this.lastSocketError = null;
+      logger.info({ redis: target }, 'Connected to Redis Pub/Sub');
     } catch (err) {
+      this.pubReady = false;
+      this.subReady = false;
       this.redisConnected = false;
-      this.lastError = err instanceof Error ? err.message : 'Redis connection failed';
+      const connectErr = err instanceof Error ? err.message : 'Redis connection failed';
+      this.lastError =
+        this.lastSocketError && connectErr === 'Connection is closed.'
+          ? `${connectErr} (${this.lastSocketError})`
+          : connectErr;
       logger.warn(
-        { err: this.lastError },
+        { err: this.lastError, redis: target },
         'Redis unavailable at startup; using in-memory Pub/Sub and rate-limit fallback'
       );
     }
@@ -200,7 +264,7 @@ class PubSubService {
     latencyMs?: number;
     error: string | null;
   }> {
-    if (!env.REDIS_URL) {
+    if (!this.configuredUrl && !env.REDIS_URL) {
       return {
         configured: false,
         connected: false,
