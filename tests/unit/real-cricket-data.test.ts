@@ -3,6 +3,7 @@ import { WsServerEventSchema } from '@krikbuzz/shared';
 import { env } from '../../apps/api/src/config/env.js';
 import { db } from '../../apps/api/src/database/client.js';
 import { pubsub } from '../../apps/api/src/services/pubsub.js';
+import { CricketDataOrgProvider } from '../../apps/api/src/services/cricket-data/cricketdata.js';
 import {
   normalizeSportScoreMatch,
   SportScoreProvider,
@@ -13,6 +14,80 @@ import {
 } from '../../apps/api/src/services/cricket-data/sync-service.js';
 import { parseOversToLegalBalls } from '../../apps/api/src/services/cricket-data/types.js';
 import { commitDelivery } from '../../apps/api/src/simulator/demo-simulator.js';
+
+// Recorded sanitized fixtures matching live SportScore v1 responses (2026-12-27)
+const RECORDED_LIVE_FIXTURE = {
+  sport: 'cricket',
+  date: '2026-12-27',
+  count: 2,
+  matches: [
+    {
+      home: 'India',
+      away: 'Sri Lanka',
+      home_score: '223/5',
+      away_score: '0/0',
+      status: 'live',
+      status_text: '1st innings (home)',
+      coverage_mlive: true,
+      time: '2026-12-27T13:30:00+00:00',
+      competition: 'T20 Series India vs. Sri Lanka',
+      url: '/cricket/match/india-vs-sri-lanka/',
+      home_slug: 'india',
+      away_slug: 'sri-lanka',
+      home_innings: [{ runs: 223, wickets: 5, overs: '17.2', super_over: false }],
+      away_innings: [{ runs: 0, wickets: 0, overs: '0', super_over: false }],
+    },
+    {
+      home: 'Australia',
+      away: 'New Zealand',
+      status: 'live',
+      status_text: 'End of day',
+      time: '2026-12-25T23:30:00+00:00',
+      competition: 'Test Series Australia vs New Zealand',
+      url: '/cricket/match/australia-vs-new-zealand/',
+      home_slug: 'australia',
+      away_slug: 'new-zealand',
+      home_innings: [{ runs: 228, wickets: 10, overs: '75.4', super_over: false }],
+      away_innings: [{ runs: 109, wickets: 3, overs: '45', super_over: false }],
+    },
+  ],
+};
+
+const RECORDED_FIXTURES_RESPONSE = {
+  sport: 'cricket',
+  date: '2026-12-27',
+  count: 2,
+  matches: [
+    {
+      home: 'Central Stags',
+      away: 'Wellington Firebirds',
+      status: 'finished',
+      status_text: 'Finished',
+      time: '2026-12-27T02:45:00+00:00',
+      competition: 'Super Smash',
+      url: '/cricket/match/wellington-firebirds-vs-central-stags/',
+      home_slug: 'central-stags',
+      away_slug: 'wellington-firebirds',
+      home_innings: [{ runs: 194, wickets: 6, overs: '20', super_over: false }],
+      away_innings: [{ runs: 67, wickets: 10, overs: '12.4', super_over: false }],
+      result_text: 'Central Stags won by 127 runs',
+      winner: 'home',
+    },
+    {
+      home: 'England',
+      away: 'Pakistan',
+      status: 'notstarted',
+      status_text: 'Not started',
+      time: '2026-12-27T18:00:00+00:00',
+      competition: 'T20 International',
+      url: '/cricket/match/england-vs-pakistan/',
+      home_slug: 'england',
+      away_slug: 'pakistan',
+      home_innings: [],
+      away_innings: [],
+    },
+  ],
+};
 
 describe('Real-World Cricket Data Integration', () => {
   const origEnabled = env.REAL_CRICKET_DATA_ENABLED;
@@ -26,53 +101,85 @@ describe('Real-World Cricket Data Integration', () => {
     env.REAL_CRICKET_DATA_ENABLED = origEnabled;
   });
 
-  it('normalizes SportScore live, upcoming, and completed fixtures and rejects malformed payloads', () => {
-    expect(parseOversToLegalBalls('14.3')).toEqual({ overs: '14.3', legalBalls: 87 });
+  it('normalizes recorded SportScore v1 live, finished, and upcoming fixtures and rejects malformed payloads', async () => {
+    expect(parseOversToLegalBalls('17.2')).toEqual({ overs: '17.2', legalBalls: 104 });
+    expect(parseOversToLegalBalls('45')).toEqual({ overs: '45.0', legalBalls: 270 });
     expect(parseOversToLegalBalls('invalid')).toEqual({ overs: '0.0', legalBalls: 0 });
 
-    const live = normalizeSportScoreMatch({
-      id: 9012,
-      status_type: 'inprogress',
-      tournament_name: 'IPL 2026',
-      home_team: { name: 'Mumbai Indians', short_name: 'MI' },
-      away_team: { name: 'Royal Challengers Bengaluru', short_name: 'RCB' },
-      home_score: { runs: 164, wickets: 4, overs: '17.2' },
-      current_innings: 1,
-      has_ball_by_ball: false,
+    const provider = new SportScoreProvider(async (url) => {
+      if (url.includes('/cricket/live/')) {
+        return new Response(JSON.stringify(RECORDED_LIVE_FIXTURE), { status: 200 });
+      }
+      if (url.includes('/fixtures/')) {
+        return new Response(JSON.stringify(RECORDED_FIXTURES_RESPONSE), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          sport: 'cricket',
+          match: {
+            ...RECORDED_LIVE_FIXTURE.matches[0],
+            id: 'y0or5wc58928rwz',
+            scorecard: { innings: [] },
+          },
+        }),
+        { status: 200 }
+      );
     });
-    expect(live).not.toBeNull();
-    expect(live?.internalMatchId).toBe('real:sportscore:9012');
-    expect(live?.status).toBe('live');
-    expect(live?.legalBalls).toBe(104);
-    expect(live?.hasBallByBall).toBe(false);
-    expect(live?.attributionText).toBe('Powered by SportScore');
 
-    const upcoming = normalizeSportScoreMatch({
-      id: '9013',
-      status_type: 'notstarted',
-      home_team: { name: 'India' },
-      away_team: { name: 'Australia' },
-    });
-    expect(upcoming?.status).toBe('upcoming');
+    const liveList = await provider.getLiveMatches();
+    expect(liveList).toHaveLength(2);
+    expect(liveList[0]?.providerMatchId).toBe('india-vs-sri-lanka');
+    expect(liveList[0]?.internalMatchId).toBe('real:sportscore:india-vs-sri-lanka');
+    expect(liveList[0]?.status).toBe('live');
+    expect(liveList[0]?.format).toBe('T20');
+    expect(liveList[0]?.totalRuns).toBe(223);
+    expect(liveList[0]?.wickets).toBe(5);
+    expect(liveList[0]?.legalBalls).toBe(104);
+    expect(liveList[0]?.hasBallByBall).toBe(false);
+    expect(liveList[0]?.attributionText).toBe('Powered by SportScore');
 
-    const completed = normalizeSportScoreMatch({
-      id: '9014',
-      status_type: 'finished',
-      home_team: { name: 'England' },
-      away_team: { name: 'New Zealand' },
-    });
-    expect(completed?.status).toBe('completed');
+    expect(liveList[1]?.format).toBe('TEST');
+    expect(liveList[1]?.totalRuns).toBe(109);
+    expect(liveList[1]?.legalBalls).toBe(270);
+
+    const fixturesList = await provider.getFixtures('2026-12-27');
+    expect(fixturesList).toHaveLength(2);
+    expect(fixturesList[0]?.status).toBe('completed');
+    expect(fixturesList[1]?.status).toBe('upcoming');
+
+    const detail = await provider.getMatchDetails('india-vs-sri-lanka');
+    expect(detail?.internalMatchId).toBe(liveList[0]?.internalMatchId);
+
+    const bbb = await provider.getBallByBall('india-vs-sri-lanka');
+    expect(bbb).toEqual({ supported: false, deliveries: [] });
 
     expect(normalizeSportScoreMatch({ invalid: true })).toBeNull();
   });
 
-  it('keeps real-data sync disabled by default when REAL_CRICKET_DATA_ENABLED=false', async () => {
+  it('handles empty live matches list cleanly', async () => {
+    const provider = new SportScoreProvider(
+      async () =>
+        new Response(JSON.stringify({ sport: 'cricket', date: '2026-12-27', count: 0, matches: [] }), {
+          status: 200,
+        })
+    );
+    const matches = await provider.getLiveMatches();
+    expect(matches).toEqual([]);
+    expect(provider.getProviderHealth().healthy).toBe(true);
+  });
+
+  it('keeps real-data sync disabled by default and marks CricketDataOrgProvider unavailable', async () => {
+    const secondary = new CricketDataOrgProvider();
+    expect(secondary.isConfigured()).toBe(false);
+    expect(secondary.getProviderHealth().healthy).toBe(false);
+    await expect(secondary.getLiveMatches()).rejects.toThrow(/unavailable/i);
+
     const mockProvider = new SportScoreProvider(async () => {
       throw new Error('Must not fetch when disabled');
     });
     const svc = new RealMatchSyncService({
       sportscore: mockProvider,
-      cricketdata: mockProvider,
+      cricketdata: secondary,
     });
 
     const result = await svc.syncOnce();
@@ -97,33 +204,11 @@ describe('Real-World Cricket Data Integration', () => {
 
   it('suppresses duplicate snapshots and publishes additive score_update events only on change', async () => {
     env.REAL_CRICKET_DATA_ENABLED = true;
-    const sample = normalizeSportScoreMatch({
-      id: '777',
-      status_type: 'inprogress',
-      home_team: { name: 'Chennai Super Kings' },
-      away_team: { name: 'Kolkata Knight Riders' },
-      home_score: { runs: 92, wickets: 2, overs: '10.0' },
-      current_innings: 1,
-    })!;
+    const sample = normalizeSportScoreMatch(RECORDED_LIVE_FIXTURE.matches[0])!;
     const hash = computeSnapshotHash(sample);
 
     const mockProvider = new SportScoreProvider(
-      async () =>
-        new Response(
-          JSON.stringify({
-            data: [
-              {
-                id: '777',
-                status_type: 'inprogress',
-                home_team: { name: 'Chennai Super Kings' },
-                away_team: { name: 'Kolkata Knight Riders' },
-                home_score: { runs: 92, wickets: 2, overs: '10.0' },
-                current_innings: 1,
-              },
-            ],
-          }),
-          { status: 200 }
-        )
+      async () => new Response(JSON.stringify({ sport: 'cricket', count: 1, matches: [RECORDED_LIVE_FIXTURE.matches[0]] }), { status: 200 })
     );
 
     vi.spyOn(pubsub, 'getCommandClient').mockReturnValue(null);
@@ -141,14 +226,13 @@ describe('Real-World Cricket Data Integration', () => {
 
     const svc = new RealMatchSyncService({
       sportscore: mockProvider,
-      cricketdata: mockProvider,
+      cricketdata: new CricketDataOrgProvider(),
     });
     const res = await svc.syncOnce();
     expect(res.synced).toBe(0);
     expect(res.skippedDuplicates).toBe(1);
     expect(publishSpy).not.toHaveBeenCalled();
 
-    // Validate additive score_update WS schema
     const wsEvent = WsServerEventSchema.parse({
       type: 'score_update',
       matchId: sample.internalMatchId,
@@ -156,11 +240,11 @@ describe('Real-World Cricket Data Integration', () => {
       providerName: 'sportscore',
       status: 'live',
       innings: 1,
-      totalRuns: 92,
-      wickets: 2,
-      overs: '10.0',
-      legalBalls: 60,
-      currentRunRate: 9.2,
+      totalRuns: 223,
+      wickets: 5,
+      overs: '17.2',
+      legalBalls: 104,
+      currentRunRate: 12.87,
       target: null,
       striker: 'Unavailable',
       nonStriker: 'Unavailable',
@@ -185,7 +269,7 @@ describe('Real-World Cricket Data Integration', () => {
       return fn(fakeTx as never);
     });
 
-    await expect(commitDelivery('real:sportscore:999')).rejects.toThrow(
+    await expect(commitDelivery('real:sportscore:india-vs-sri-lanka')).rejects.toThrow(
       /Simulator isolation violation/
     );
   });

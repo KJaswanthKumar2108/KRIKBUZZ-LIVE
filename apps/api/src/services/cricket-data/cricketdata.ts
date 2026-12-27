@@ -1,4 +1,3 @@
-import { env } from '../../config/env.js';
 import type {
   CricketDataProvider,
   NormalizedCricketMatch,
@@ -7,9 +6,9 @@ import type {
 } from './types.js';
 
 /**
- * Optional secondary CricketData.org adapter.
- * Disabled unless CRICKETDATA_API_KEY is explicitly configured and selected,
- * protecting the strict 100 hits/day free quota.
+ * CricketData.org secondary adapter placeholder.
+ * Explicitly marked unavailable so it is never treated as an active fallback
+ * until full HTTP integration and quota accounting are implemented.
  */
 export class CricketDataOrgProvider implements CricketDataProvider {
   readonly name = 'cricketdata' as const;
@@ -17,25 +16,25 @@ export class CricketDataOrgProvider implements CricketDataProvider {
   readonly attributionUrl = 'https://cricketdata.org/';
 
   isConfigured(): boolean {
-    return Boolean(env.CRICKETDATA_API_KEY && env.CRICKETDATA_API_KEY.trim().length > 0);
+    return false;
   }
 
   async getLiveMatches(): Promise<NormalizedCricketMatch[]> {
-    return [];
+    throw new Error('CricketDataOrgProvider is unavailable (not implemented)');
   }
 
   async getFixtures(_date?: string): Promise<NormalizedCricketMatch[]> {
-    return [];
+    throw new Error('CricketDataOrgProvider is unavailable (not implemented)');
   }
 
   async getMatchDetails(_providerMatchId: string): Promise<NormalizedCricketMatch | null> {
-    return null;
+    throw new Error('CricketDataOrgProvider is unavailable (not implemented)');
   }
 
   async getScorecard(
     _providerMatchId: string
   ): Promise<{ match: NormalizedCricketMatch; innings: unknown[] } | null> {
-    return null;
+    throw new Error('CricketDataOrgProvider is unavailable (not implemented)');
   }
 
   async getBallByBall(_providerMatchId: string): Promise<{ supported: boolean; deliveries: NormalizedDelivery[] }> {
@@ -45,10 +44,10 @@ export class CricketDataOrgProvider implements CricketDataProvider {
   getProviderHealth(): ProviderHealthStatus {
     return {
       provider: this.name,
-      configured: this.isConfigured(),
-      healthy: this.isConfigured(),
+      configured: false,
+      healthy: false,
       lastSuccessAt: null,
-      lastError: this.isConfigured() ? null : 'CRICKETDATA_API_KEY not configured',
+      lastError: 'CricketDataOrgProvider is explicitly unavailable; use SportScore',
       consecutiveFailures: 0,
       rateLimitedUntil: null,
     };

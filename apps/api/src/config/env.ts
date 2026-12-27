@@ -66,7 +66,7 @@ const EnvSchema = z.object({
     .default('false'),
   REAL_CRICKET_PROVIDER: z.enum(['sportscore', 'cricketdata']).default('sportscore'),
   REAL_CRICKET_SYNC_INTERVAL_MS: z.coerce.number().int().min(5000).max(3600000).default(30000),
-  SPORTSCORE_BASE_URL: z.string().default('https://sportscore.com/api/widget'),
+  SPORTSCORE_BASE_URL: z.string().default('https://sportscore.com/api/v1'),
   CRICKETDATA_API_KEY: z.string().optional().default(''),
   CRICKETDATA_BASE_URL: z.string().default('https://api.cricapi.com/v1'),
 });
