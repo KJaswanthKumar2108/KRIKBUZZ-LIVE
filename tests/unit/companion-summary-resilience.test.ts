@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '../../apps/api/src/utils/logger.js';
 import { env } from '../../apps/api/src/config/env.js';
 import { callGroq } from '../../apps/api/src/services/groq.js';
+import { aiCoordinator } from '../../apps/api/src/services/ai-coordinator.js';
 import * as companionMod from '../../apps/api/src/modules/ai/companion.js';
 import * as pulseService from '../../apps/api/src/modules/matches/pulse-service.js';
 import { db } from '../../apps/api/src/database/client.js';
@@ -12,6 +13,7 @@ describe('Companion Summary & Groq Resilience (11 Scenarios)', () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    aiCoordinator.resetForTests();
     env.GROQ_API_KEY = 'gsk_test_secret_value_should_never_log';
     env.GROQ_MODEL = 'qwen/qwen3.8-27b';
     // Stub audit log DB insert so unit tests stay DB-free

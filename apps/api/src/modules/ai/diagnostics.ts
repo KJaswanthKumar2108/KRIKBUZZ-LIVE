@@ -6,6 +6,7 @@ import { checkDatabaseHealth, db } from '../../database/client.js';
 import { balls, matchState } from '../../database/schema.js';
 import { requireAdmin } from '../../middleware/auth.js';
 import { isGroqConfigured } from '../../services/groq.js';
+import { aiCoordinator } from '../../services/ai-coordinator.js';
 import { pubsub } from '../../services/pubsub.js';
 import { demoSimulator } from '../../simulator/demo-simulator.js';
 import { commentaryWorker } from '../../workers/commentary.js';
@@ -52,6 +53,7 @@ export function createDiagnosticsRoutes(getWsConnections: () => number) {
         ai: {
           groqConfigured: isGroqConfigured(),
           model: env.GROQ_MODEL,
+          coordinator: aiCoordinator.getDiagnostics(),
         },
         uptimeSeconds: Math.floor(process.uptime()),
       };

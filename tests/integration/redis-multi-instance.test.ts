@@ -332,4 +332,57 @@ describe.skipIf(!redisReachable)('G1: Redis Pub/Sub Multi-Instance Verification'
       await Promise.allSettled([pubSubA.close(), pubSubB.close()]);
     }
   });
+
+  it('enforces shared global RPM/TPM limits and Priority 1 reservation across two independent AiCoordinator instances', async () => {
+    const pubSubA = new PubSubService();
+    const pubSubB = new PubSubService();
+    const keyPrefix = `ai-quota-${Date.now()}`;
+
+    try {
+      await Promise.all([pubSubA.init(), pubSubB.init()]);
+      const cfg = () => ({
+        minCommentaryIntervalMs: 0,
+        circuitFailureThreshold: 2,
+        circuitCooldownMs: 20000,
+        maxQueueSize: 12,
+        maxQueueWaitMs: 2000,
+        maxConcurrent: 4,
+        limiterWindowMs: 60000,
+        globalRpmBudget: 6,
+        p1RpmReservation: 3,
+        globalTpmBudget: 6000,
+        p1TpmReservation: 3000,
+        keyPrefix,
+      });
+
+      const coordA = new AiCoordinator(() => pubSubA.getCommandClient(), cfg);
+      const coordB = new AiCoordinator(() => pubSubB.getCommandClient(), cfg);
+
+      // Coordinator A uses 2 Priority 2 slots, Coordinator B uses 1 Priority 2 slot (= 3 unreserved max)
+      const rA1 = await coordA.execute({ priority: 2, operationType: 'innings_summary', estimatedTokens: 500 }, async () => 'ok');
+      const rA2 = await coordA.execute({ priority: 2, operationType: 'innings_summary', estimatedTokens: 500 }, async () => 'ok');
+      const rB1 = await coordB.execute({ priority: 2, operationType: 'innings_summary', estimatedTokens: 500 }, async () => 'ok');
+      expect(rA1.executed && rA1.enforcementMode === 'redis_distributed').toBe(true);
+      expect(rA2.executed).toBe(true);
+      expect(rB1.executed).toBe(true);
+
+      // 4th Priority 2 on Coordinator B must be rejected across instances
+      const rB2Blocked = await coordB.execute({ priority: 2, operationType: 'innings_summary', estimatedTokens: 500 }, async () => 'no');
+      expect(rB2Blocked.executed).toBe(false);
+      expect(rB2Blocked.skippedReason).toBe('rpm_limit');
+
+      // Priority 1 on Coordinator A & B can still use all 3 reserved slots
+      const p1A = await coordA.execute({ priority: 1, operationType: 'companion', estimatedTokens: 800 }, async () => 'p1');
+      const p1B1 = await coordB.execute({ priority: 1, operationType: 'companion', estimatedTokens: 800 }, async () => 'p1');
+      const p1B2 = await coordB.execute({ priority: 1, operationType: 'companion', estimatedTokens: 800 }, async () => 'p1');
+      expect(p1A.executed && p1B1.executed && p1B2.executed).toBe(true);
+
+      // 7th overall request across instances is rejected
+      const overGlobal = await coordA.execute({ priority: 1, operationType: 'companion', estimatedTokens: 200 }, async () => 'over');
+      expect(overGlobal.executed).toBe(false);
+      expect(overGlobal.skippedReason).toBe('rpm_limit');
+    } finally {
+      await Promise.allSettled([pubSubA.close(), pubSubB.close()]);
+    }
+  });
 });

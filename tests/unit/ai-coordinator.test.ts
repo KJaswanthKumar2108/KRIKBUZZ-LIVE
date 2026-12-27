@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Redis } from 'ioredis';
-import { AiCoordinator } from '../../apps/api/src/services/ai-coordinator.js';
+import { AiCoordinator, estimateRequestTokens } from '../../apps/api/src/services/ai-coordinator.js';
 import {
   buildFallbackCommentary,
   classifyCommentaryImportance,
@@ -218,5 +218,121 @@ describe('AI Coordinator, Circuit Breaker & Selective Commentary', () => {
     expect(second.executed).toBe(false);
     expect(second.skippedReason).toBe('interval_throttled');
     expect(coordinator.getDiagnostics().stats.redisErrors).toBeGreaterThan(0);
+    expect(coordinator.getDiagnostics().enforcementMode).toBe('local_fallback');
+  });
+
+  it('enforces 6 RPM global budget, reserves 3 RPM for Priority 1, and expires old entries', async () => {
+    const coordinator = new AiCoordinator(
+      () => null,
+      () => ({
+        minCommentaryIntervalMs: 0,
+        circuitFailureThreshold: 2,
+        circuitCooldownMs: 30000,
+        maxQueueSize: 12,
+        maxQueueWaitMs: 2000,
+        maxConcurrent: 4,
+        limiterWindowMs: 120,
+        globalRpmBudget: 6,
+        p1RpmReservation: 3,
+        globalTpmBudget: 6000,
+        p1TpmReservation: 3000,
+      })
+    );
+
+    // Priority 2 may use up to 3 unreserved slots (6 - 3 = 3)
+    for (let i = 0; i < 3; i++) {
+      const r = await coordinator.execute(
+        { priority: 2, operationType: 'innings_summary', estimatedTokens: 200 },
+        async () => 'ok'
+      );
+      expect(r.executed).toBe(true);
+    }
+
+    // 4th Priority 2 must be rejected so Priority 1's 3 reserved slots stay protected
+    const p2Blocked = await coordinator.execute(
+      { priority: 2, operationType: 'innings_summary', estimatedTokens: 200 },
+      async () => 'blocked'
+    );
+    expect(p2Blocked.executed).toBe(false);
+    expect(p2Blocked.skippedReason).toBe('rpm_limit');
+
+    // Priority 1 can still use all 3 reserved slots
+    for (let i = 0; i < 3; i++) {
+      const r1 = await coordinator.execute(
+        { priority: 1, operationType: 'companion', estimatedTokens: 200 },
+        async () => 'p1-ok'
+      );
+      expect(r1.executed).toBe(true);
+    }
+
+    // 7th overall request (even Priority 1) is rejected at global 6 RPM cap
+    const p1OverCap = await coordinator.execute(
+      { priority: 1, operationType: 'companion', estimatedTokens: 200 },
+      async () => 'over-cap'
+    );
+    expect(p1OverCap.executed).toBe(false);
+    expect(p1OverCap.skippedReason).toBe('rpm_limit');
+
+    // Wait for rolling window expiry and confirm capacity releases
+    await new Promise((r) => setTimeout(r, 150));
+    const afterExpiry = await coordinator.execute(
+      { priority: 1, operationType: 'companion', estimatedTokens: 200 },
+      async () => 'released'
+    );
+    expect(afterExpiry.executed).toBe(true);
+  });
+
+  it('enforces TPM reservation, rejects oversized lower-priority requests, and reconciles actual usage', async () => {
+    const est = estimateRequestTokens('System prompt', 'User prompt', 500, 1.2);
+    expect(est).toBeGreaterThan(500);
+
+    const coordinator = new AiCoordinator(
+      () => null,
+      () => ({
+        minCommentaryIntervalMs: 0,
+        circuitFailureThreshold: 2,
+        circuitCooldownMs: 30000,
+        maxQueueSize: 12,
+        maxQueueWaitMs: 2000,
+        maxConcurrent: 4,
+        limiterWindowMs: 60000,
+        globalRpmBudget: 6,
+        p1RpmReservation: 3,
+        globalTpmBudget: 6000,
+        p1TpmReservation: 3000,
+      })
+    );
+
+    // Oversized Priority 2 request (> 3000 unreserved TPM) is rejected
+    const oversizedP2 = await coordinator.execute(
+      { priority: 2, operationType: 'innings_summary', estimatedTokens: 3200 },
+      async () => 'too-big'
+    );
+    expect(oversizedP2.executed).toBe(false);
+    expect(oversizedP2.skippedReason).toBe('tpm_limit');
+
+    // Priority 2 reserves 2600 tokens, then reconciles down to 800 actual tokens
+    const p2Ok = await coordinator.execute(
+      { priority: 2, operationType: 'innings_summary', estimatedTokens: 2600 },
+      async (ctx) => {
+        await coordinator.reconcileUsage(ctx.requestId, 800);
+        return 'done';
+      }
+    );
+    expect(p2Ok.executed).toBe(true);
+
+    // Because usage reconciled to 800, another 2000-token Priority 2 fits within 3000 unreserved TPM
+    const p2AfterReconcile = await coordinator.execute(
+      { priority: 2, operationType: 'innings_summary', estimatedTokens: 2000 },
+      async () => 'fits'
+    );
+    expect(p2AfterReconcile.executed).toBe(true);
+
+    // Priority 1 still has its 3000 reserved TPM protected
+    const p1Ok = await coordinator.execute(
+      { priority: 1, operationType: 'companion', estimatedTokens: 3000 },
+      async () => 'p1-fits'
+    );
+    expect(p1Ok.executed).toBe(true);
   });
 });
