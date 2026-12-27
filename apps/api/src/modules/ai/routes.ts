@@ -4,7 +4,7 @@ import { AskMatchRequestSchema, CompanionAskRequestSchema } from '@krikbuzz/shar
 import { db } from '../../database/client.js';
 import { matches } from '../../database/schema.js';
 import { requireAuth } from '../../middleware/auth.js';
-import { isGroqConfigured } from '../../services/groq.js';
+import { isAnyAiProviderConfigured } from '../../services/ai.js';
 import { pubsub } from '../../services/pubsub.js';
 import { answerMatchQuestion } from './ask-match.js';
 import {
@@ -57,7 +57,7 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
       }
       return {
         context,
-        aiAvailable: isGroqConfigured(),
+        aiAvailable: isAnyAiProviderConfigured(),
       };
     }
   );

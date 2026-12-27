@@ -202,6 +202,9 @@ export class AiCoordinator {
   private localRpmEntries: Array<{ id: string; ts: number }> = [];
   private localTpmEntries: Array<{ id: string; ts: number; tokens: number }> = [];
   private degradedLogged = false;
+  private lastSuccessfulAt: string | null = null;
+  private lastErrorCategory: string | null = null;
+  private errorCount = 0;
 
   private stats = {
     executed: 0,
@@ -510,6 +513,8 @@ export class AiCoordinator {
     const wasOpen = this.localOpenUntil > Date.now() || this.localFailures > 0;
     this.localOpenUntil = 0;
     this.localFailures = 0;
+    this.lastSuccessfulAt = new Date().toISOString();
+    this.lastErrorCategory = null;
 
     const redis = this.getRedis();
     if (redis) {
@@ -525,17 +530,30 @@ export class AiCoordinator {
     }
   }
 
-  async recordFailure(httpStatus?: number, retryAfterMs?: number): Promise<void> {
+  recordErrorEvent(category: string): void {
+    this.errorCount += 1;
+    this.lastErrorCategory = category;
+  }
+
+  async recordFailure(httpStatus?: number, retryAfterMs?: number, category?: string): Promise<void> {
     const cfg = this.resolvedConfig();
     this.localFailures += 1;
+    this.errorCount += 1;
+    this.lastErrorCategory = category ?? (httpStatus === 429 ? 'rate_limited' : 'provider_error');
 
     const shouldOpen = httpStatus === 429 || this.localFailures >= cfg.circuitFailureThreshold;
     if (!shouldOpen) return;
 
-    const exponent = Math.max(0, this.localFailures - cfg.circuitFailureThreshold);
-    const backoff = Math.min(300_000, cfg.circuitCooldownMs * Math.pow(2, Math.min(exponent, 3)));
     const jitter = Math.floor(Math.random() * 1500);
-    const cooldownMs = Math.max(retryAfterMs ?? 0, backoff) + jitter;
+    let cooldownMs: number;
+    if (httpStatus === 429 && this.localFailures < cfg.circuitFailureThreshold) {
+      // Single transient 429: honor Retry-After (bounded) instead of locking out for the full 60s cooldown
+      cooldownMs = Math.min(30_000, Math.max(retryAfterMs ?? 5_000, 5_000)) + jitter;
+    } else {
+      const exponent = Math.max(0, this.localFailures - cfg.circuitFailureThreshold);
+      const backoff = Math.min(300_000, cfg.circuitCooldownMs * Math.pow(2, Math.min(exponent, 3)));
+      cooldownMs = Math.max(retryAfterMs ?? 0, backoff) + jitter;
+    }
     const openUntil = Date.now() + cooldownMs;
     this.localOpenUntil = Math.max(this.localOpenUntil, openUntil);
 
@@ -787,12 +805,18 @@ export class AiCoordinator {
     const cfg = this.resolvedConfig();
     this.pruneLocalQuota(now, cfg.limiterWindowMs);
     const redisActive = this.getRedis() !== null && !this.degradedLogged;
+    const activeRpm = this.localRpmEntries.length;
+    const activeTpm = this.localTpmEntries.reduce((sum, e) => sum + e.tokens, 0);
     return {
       enforcementMode: redisActive ? 'redis_distributed' : 'local_fallback',
       redisCoordinated: redisActive,
+      capSource: 'application_configured_cap',
       circuitOpen: this.localOpenUntil > now,
       openUntil: this.localOpenUntil > now ? new Date(this.localOpenUntil).toISOString() : null,
       consecutiveFailures: this.localFailures,
+      errorCount: this.errorCount,
+      lastErrorCategory: this.lastErrorCategory,
+      lastSuccessfulAt: this.lastSuccessfulAt,
       queueDepth: this.queue.length,
       activeCount: this.activeCount,
       budgets: {
@@ -801,6 +825,12 @@ export class AiCoordinator {
         p1RpmReservation: cfg.p1RpmReservation,
         globalTpmBudget: cfg.globalTpmBudget,
         p1TpmReservation: cfg.p1TpmReservation,
+      },
+      localQuotaUsage: {
+        activeRpm,
+        activeTpm,
+        rpmRemaining: Math.max(0, cfg.globalRpmBudget - activeRpm),
+        tpmRemaining: Math.max(0, cfg.globalTpmBudget - activeTpm),
       },
       stats: { ...this.stats },
     };
@@ -820,6 +850,9 @@ export class AiCoordinator {
     this.localRpmEntries = [];
     this.localTpmEntries = [];
     this.degradedLogged = false;
+    this.lastSuccessfulAt = null;
+    this.lastErrorCategory = null;
+    this.errorCount = 0;
     this.stats = {
       executed: 0,
       skippedCircuitOpen: 0,
@@ -834,4 +867,42 @@ export class AiCoordinator {
   }
 }
 
-export const aiCoordinator = new AiCoordinator();
+export const geminiCoordinator = new AiCoordinator(
+  () => pubsub.getCommandClient(),
+  () => ({
+    minCommentaryIntervalMs: env.AI_COMMENTARY_MIN_INTERVAL_MS,
+    circuitFailureThreshold: env.AI_CIRCUIT_BREAKER_THRESHOLD,
+    circuitCooldownMs: env.AI_CIRCUIT_BREAKER_COOLDOWN_MS,
+    maxQueueSize: env.AI_COORDINATOR_MAX_QUEUE,
+    maxQueueWaitMs: env.AI_COORDINATOR_MAX_WAIT_MS,
+    maxConcurrent: 2,
+    limiterWindowMs: env.GEMINI_LIMITER_WINDOW_MS,
+    globalRpmBudget: env.GEMINI_GLOBAL_RPM_BUDGET,
+    p1RpmReservation: env.GEMINI_P1_RPM_RESERVATION,
+    globalTpmBudget: env.GEMINI_GLOBAL_TPM_BUDGET,
+    p1TpmReservation: env.GEMINI_P1_TPM_RESERVATION,
+    tokenSafetyMultiplier: env.GEMINI_TOKEN_SAFETY_MULTIPLIER,
+    keyPrefix: `${env.AI_LIMITER_KEY_PREFIX}:gemini`,
+  })
+);
+
+export const groqCoordinator = new AiCoordinator(
+  () => pubsub.getCommandClient(),
+  () => ({
+    minCommentaryIntervalMs: env.AI_COMMENTARY_MIN_INTERVAL_MS,
+    circuitFailureThreshold: env.AI_CIRCUIT_BREAKER_THRESHOLD,
+    circuitCooldownMs: env.AI_CIRCUIT_BREAKER_COOLDOWN_MS,
+    maxQueueSize: env.AI_COORDINATOR_MAX_QUEUE,
+    maxQueueWaitMs: env.AI_COORDINATOR_MAX_WAIT_MS,
+    maxConcurrent: 2,
+    limiterWindowMs: env.AI_LIMITER_WINDOW_MS,
+    globalRpmBudget: env.AI_GLOBAL_RPM_BUDGET,
+    p1RpmReservation: env.AI_P1_RPM_RESERVATION,
+    globalTpmBudget: env.AI_GLOBAL_TPM_BUDGET,
+    p1TpmReservation: env.AI_P1_TPM_RESERVATION,
+    tokenSafetyMultiplier: env.AI_TOKEN_SAFETY_MULTIPLIER,
+    keyPrefix: `${env.AI_LIMITER_KEY_PREFIX}:groq`,
+  })
+);
+
+export const aiCoordinator = groqCoordinator;

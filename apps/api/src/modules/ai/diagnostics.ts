@@ -6,7 +6,9 @@ import { checkDatabaseHealth, db } from '../../database/client.js';
 import { balls, matchState } from '../../database/schema.js';
 import { requireAdmin } from '../../middleware/auth.js';
 import { isGroqConfigured } from '../../services/groq.js';
-import { aiCoordinator } from '../../services/ai-coordinator.js';
+import { geminiProvider } from '../../services/gemini.js';
+import { groqProvider } from '../../services/groq.js';
+import { geminiCoordinator, groqCoordinator } from '../../services/ai-coordinator.js';
 import { pubsub } from '../../services/pubsub.js';
 import { demoSimulator } from '../../simulator/demo-simulator.js';
 import { commentaryWorker } from '../../workers/commentary.js';
@@ -36,6 +38,21 @@ export function createDiagnosticsRoutes(getWsConnections: () => number) {
         latestBall[0]?.seq ??
         0;
 
+      const activeProvider = env.AI_PROVIDER === 'groq' ? groqProvider : geminiProvider;
+      const fallbackProvider =
+        env.AI_FALLBACK_PROVIDER === 'none'
+          ? null
+          : env.AI_FALLBACK_PROVIDER === 'gemini'
+            ? geminiProvider
+            : groqProvider;
+      const geminiDiag = geminiCoordinator.getDiagnostics();
+      const groqDiag = groqCoordinator.getDiagnostics();
+      const lastSuccessfulAt =
+        [geminiDiag.lastSuccessfulAt, groqDiag.lastSuccessfulAt]
+          .filter((v): v is string => Boolean(v))
+          .sort()
+          .pop() ?? null;
+
       return {
         timestamp: new Date().toISOString(),
         currentSeq: engineSeq,
@@ -51,9 +68,31 @@ export function createDiagnosticsRoutes(getWsConnections: () => number) {
         redis: redisHealth,
         database: dbHealth,
         ai: {
+          primaryProvider: env.AI_PROVIDER,
+          fallbackProvider:
+            fallbackProvider && fallbackProvider.name !== activeProvider.name
+              ? fallbackProvider.name
+              : 'none',
+          activeModel: activeProvider.getModel(),
+          providerConfigured: activeProvider.isConfigured(),
           groqConfigured: isGroqConfigured(),
-          model: env.GROQ_MODEL,
-          coordinator: aiCoordinator.getDiagnostics(),
+          geminiConfigured: geminiProvider.isConfigured(),
+          model: activeProvider.getModel(),
+          redisDistributedEnforcement: activeProvider.getCoordinator().getDiagnostics().redisCoordinated,
+          lastSuccessfulAt,
+          coordinator: activeProvider.getCoordinator().getDiagnostics(),
+          providers: {
+            gemini: {
+              configured: geminiProvider.isConfigured(),
+              model: env.GEMINI_MODEL,
+              coordinator: geminiDiag,
+            },
+            groq: {
+              configured: groqProvider.isConfigured(),
+              model: env.GROQ_MODEL,
+              coordinator: groqDiag,
+            },
+          },
         },
         uptimeSeconds: Math.floor(process.uptime()),
       };

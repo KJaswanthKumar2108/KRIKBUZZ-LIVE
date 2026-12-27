@@ -14,12 +14,37 @@ import {
 } from '@krikbuzz/cricket-engine';
 import { db } from '../../database/client.js';
 import { balls, matches, matchState } from '../../database/schema.js';
-import { callGroq, isGroqConfigured, logAiAudit, type GroqCompletionOptions, type GroqCompletionResult } from '../../services/groq.js';
+import { Type } from '@google/genai';
+import { logAiAudit, type GroqCompletionOptions, type GroqCompletionResult } from '../../services/groq.js';
+import { callAi, isAnyAiProviderConfigured } from '../../services/ai.js';
 import { fetchCycleBalls } from '../matches/pulse-service.js';
 import { env } from '../../config/env.js';
 import { logger } from '../../utils/logger.js';
 
-export type GroqCaller = (opts: GroqCompletionOptions) => Promise<GroqCompletionResult>;
+export type GroqCaller = (opts: GroqCompletionOptions & { responseSchema?: Record<string, unknown> }) => Promise<GroqCompletionResult>;
+
+const COMPANION_ASK_SCHEMA: Record<string, unknown> = {
+  type: Type.OBJECT,
+  properties: {
+    explanation: { type: Type.STRING },
+    supportingFacts: { type: Type.ARRAY, items: { type: Type.STRING } },
+    recentEvents: { type: Type.ARRAY, items: { type: Type.STRING } },
+    outlook: { type: Type.STRING },
+  },
+  required: ['explanation', 'supportingFacts', 'recentEvents', 'outlook'],
+};
+
+const COMPANION_SUMMARY_SCHEMA: Record<string, unknown> = {
+  type: Type.OBJECT,
+  properties: {
+    summary: { type: Type.STRING },
+    phases: { type: Type.ARRAY, items: { type: Type.STRING } },
+    turningPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
+    bowlingHighlights: { type: Type.ARRAY, items: { type: Type.STRING } },
+    situation: { type: Type.STRING },
+  },
+  required: ['summary', 'phases', 'turningPoints', 'bowlingHighlights', 'situation'],
+};
 
 function extractJsonObject(raw: string): Record<string, unknown> {
   const cleaned = raw
@@ -239,7 +264,7 @@ export async function askMatchCompanion(
   matchId: string,
   question: string,
   history: Array<{ role: 'user' | 'assistant'; content: string }> = [],
-  groqCaller: GroqCaller = callGroq,
+  groqCaller: GroqCaller = callAi,
   providerConfiguredOverride?: boolean
 ): Promise<{ statusCode: 200 | 503; body: CompanionAskResponse | Record<string, unknown> }> {
   if (isUnsupportedCompanionQuestion(question)) {
@@ -270,8 +295,8 @@ export async function askMatchCompanion(
     };
   }
 
-  const groqReady = providerConfiguredOverride ?? isGroqConfigured();
-  if (!groqReady) {
+  const aiReady = providerConfiguredOverride ?? isAnyAiProviderConfigured();
+  if (!aiReady) {
     return {
       statusCode: 503,
       body: {
@@ -312,6 +337,7 @@ Respond ONLY with valid JSON:
     maxTokens: 900,
     timeoutMs: 8000,
     jsonMode: true,
+    responseSchema: COMPANION_ASK_SCHEMA,
   });
 
   if (!res.ok || !res.content) {
@@ -406,11 +432,12 @@ Respond ONLY with valid JSON:
 
 export async function generateCompanionSummary(
   matchId: string,
-  groqCaller: GroqCaller = callGroq,
+  groqCaller: GroqCaller = callAi,
   providerConfiguredOverride?: boolean
 ): Promise<{ statusCode: 200 | 503; body: CompanionSummaryResponse | Record<string, unknown> }> {
   const startedAt = Date.now();
-  logger.info({ matchId, model: env.GROQ_MODEL }, 'Companion summary request started');
+  const activeModel = env.AI_PROVIDER === 'groq' ? env.GROQ_MODEL : env.GEMINI_MODEL;
+  logger.info({ matchId, provider: env.AI_PROVIDER, model: activeModel }, 'Companion summary request started');
 
   const context = await buildCompanionContext(matchId);
   if (!context || context.recentDeliveries.length === 0) {
@@ -429,11 +456,11 @@ export async function generateCompanionSummary(
     };
   }
 
-  const groqReady = providerConfiguredOverride ?? isGroqConfigured();
-  if (!groqReady) {
+  const aiReady = providerConfiguredOverride ?? isAnyAiProviderConfigured();
+  if (!aiReady) {
     logger.warn(
-      { matchId, model: env.GROQ_MODEL, errorCategory: 'not_configured', durationMs: Date.now() - startedAt },
-      'Companion summary aborted: Groq API key not configured'
+      { matchId, provider: env.AI_PROVIDER, model: activeModel, errorCategory: 'not_configured', durationMs: Date.now() - startedAt },
+      'Companion summary aborted: no AI provider API key configured'
     );
     await logAiAudit('companion', 'fallback', 0, true, matchId, { reason: 'provider_not_configured' });
     return {
@@ -468,6 +495,7 @@ Never invent events or stats. Respond ONLY with valid JSON:
     maxTokens: 900,
     timeoutMs: 8000,
     jsonMode: true,
+    responseSchema: COMPANION_SUMMARY_SCHEMA,
   });
 
   if (!res.ok || !res.content) {

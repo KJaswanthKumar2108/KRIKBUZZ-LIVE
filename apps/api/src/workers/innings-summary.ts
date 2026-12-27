@@ -1,7 +1,8 @@
 import { formatOvers, type InningsState } from '@krikbuzz/cricket-engine';
 import { db } from '../database/client.js';
 import { inningsSummaries } from '../database/schema.js';
-import { callGroq, isGroqConfigured, logAiAudit, type GroqCompletionOptions, type GroqCompletionResult } from '../services/groq.js';
+import { logAiAudit, type GroqCompletionOptions, type GroqCompletionResult } from '../services/groq.js';
+import { callAi, isAnyAiProviderConfigured } from '../services/ai.js';
 import { logger } from '../utils/logger.js';
 
 export interface InningsSummaryDeps {
@@ -56,11 +57,11 @@ export async function generateInningsSummary(
     let summaryText = highlights.join(' ');
     let source: 'llm' | 'fallback' = 'fallback';
 
-    const configured = (deps.isConfigured ?? isGroqConfigured)();
-    const groqCaller = deps.groqCaller ?? callGroq;
+    const configured = (deps.isConfigured ?? isAnyAiProviderConfigured)();
+    const aiCaller = deps.groqCaller ?? callAi;
 
     if (configured) {
-      const res = await groqCaller({
+      const res = await aiCaller({
         operationType: 'innings_summary',
         matchId,
         systemPrompt:

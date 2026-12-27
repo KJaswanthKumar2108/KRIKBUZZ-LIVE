@@ -3,10 +3,16 @@ import { db } from '../database/client.js';
 import { aiAuditLogs } from '../database/schema.js';
 import { logger } from '../utils/logger.js';
 import {
-  aiCoordinator,
   estimateRequestTokens,
+  groqCoordinator,
   type AiPriority,
 } from './ai-coordinator.js';
+import type {
+  AiCompletionOptions,
+  AiCompletionResult,
+  AiErrorCategory,
+  AiProvider,
+} from './ai-provider.js';
 
 export interface GroqCompletionOptions {
   operationType: 'commentary' | 'moderation' | 'ask_match' | 'innings_summary' | 'companion';
@@ -66,14 +72,37 @@ export async function logAiAudit(
   await recordAuditLog({ operationType, status, durationMs, fallbackUsed, matchId, metadata });
 }
 
-export async function callGroq(options: GroqCompletionOptions): Promise<GroqCompletionResult> {
-  const start = Date.now();
+export class GroqProvider implements AiProvider {
+  readonly name = 'groq' as const;
 
+  isConfigured(): boolean {
+    return isGroqConfigured();
+  }
+
+  getModel(): string {
+    return env.GROQ_MODEL;
+  }
+
+  getCoordinator() {
+    return groqCoordinator;
+  }
+
+  async complete(options: AiCompletionOptions): Promise<AiCompletionResult> {
+    return callGroq(options);
+  }
+}
+
+export const groqProvider = new GroqProvider();
+
+export async function callGroq(options: GroqCompletionOptions): Promise<AiCompletionResult> {
   if (!isGroqConfigured()) {
     return {
       ok: false,
       content: null,
       durationMs: 0,
+      provider: 'groq',
+      model: env.GROQ_MODEL,
+      errorCategory: 'not_configured',
       error: 'GROQ_API_KEY not configured',
     };
   }
@@ -105,8 +134,13 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
     enforcementMode?: 'redis_distributed' | 'local_fallback';
     threwErr?: unknown;
   }> => {
-    const estimatedTokens = estimateRequestTokens(sysPrompt, options.userPrompt, maxTokens);
-    const outcome = await aiCoordinator.execute(
+    const estimatedTokens = estimateRequestTokens(
+      sysPrompt,
+      options.userPrompt,
+      maxTokens,
+      env.AI_TOKEN_SAFETY_MULTIPLIER
+    );
+    const outcome = await groqCoordinator.execute(
       {
         priority,
         operationType: options.operationType,
@@ -211,6 +245,9 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
       ok: false,
       content: null,
       durationMs: attemptOutcome.durationMs,
+      provider: 'groq',
+      model: env.GROQ_MODEL,
+      errorCategory: 'coordinator_skipped',
       error: attemptOutcome.skipError,
       skippedByCoordinator: true,
     };
@@ -272,10 +309,10 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
   if (attemptOutcome.threwErr) {
     const err = attemptOutcome.threwErr;
     const isTimeout = err instanceof Error && err.name === 'AbortError';
-    const errorCategory = isTimeout ? 'timeout' : 'network_error';
+    const errorCategory: AiErrorCategory = isTimeout ? 'timeout' : 'network_error';
     const errorMsg = err instanceof Error ? err.message : 'Groq request failed';
 
-    await aiCoordinator.recordFailure(undefined, undefined);
+    await groqCoordinator.recordFailure(undefined, undefined, errorCategory);
 
     logger.warn(
       {
@@ -301,7 +338,15 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
       fallbackUsed: true,
       metadata: { error: errorMsg, errorCategory, model: env.GROQ_MODEL },
     });
-    return { ok: false, content: null, durationMs: attemptOutcome.durationMs, error: errorMsg };
+    return {
+      ok: false,
+      content: null,
+      durationMs: attemptOutcome.durationMs,
+      provider: 'groq',
+      model: env.GROQ_MODEL,
+      errorCategory,
+      error: errorMsg,
+    };
   }
 
   const res = attemptOutcome.res!;
@@ -310,14 +355,16 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
     const errorMsg = `Groq HTTP ${res.status}: ${errText.slice(0, 120)}`;
-    const errorCategory =
-      res.status === 429
-        ? 'rate_limited'
-        : res.status === 400
-          ? 'bad_request'
-          : res.status >= 500
-            ? 'provider_5xx'
-            : 'http_error';
+    const errorCategory: AiErrorCategory =
+      res.status === 401 || res.status === 403
+        ? 'auth_error'
+        : res.status === 429
+          ? 'rate_limited'
+          : res.status === 400
+            ? 'bad_request'
+            : res.status >= 500
+              ? 'provider_5xx'
+              : 'network_error';
 
     if (res.status === 429 || res.status >= 500) {
       const retryAfterSec = Number(res.headers.get('retry-after') ?? '0');
@@ -325,7 +372,9 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
         Number.isFinite(retryAfterSec) && retryAfterSec > 0
           ? Math.round(retryAfterSec * 1000)
           : undefined;
-      await aiCoordinator.recordFailure(res.status, retryAfterMs);
+      await groqCoordinator.recordFailure(res.status, retryAfterMs, errorCategory);
+    } else {
+      groqCoordinator.recordErrorEvent(errorCategory);
     }
 
     logger.warn(
@@ -359,7 +408,17 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
         jsonModeFallback: usedJsonFallback,
       },
     });
-    return { ok: false, content: null, durationMs: providerLatencyMs, error: errorMsg };
+    return {
+      ok: false,
+      content: null,
+      durationMs: providerLatencyMs,
+      provider: 'groq',
+      model: env.GROQ_MODEL,
+      httpStatus: res.status,
+      attempts: attempt,
+      errorCategory,
+      error: errorMsg,
+    };
   }
 
   const json = (await res.json()) as {
@@ -368,7 +427,7 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
   };
   const actualTokens = json.usage?.total_tokens;
   if (typeof actualTokens === 'number' && attemptOutcome.requestId) {
-    await aiCoordinator.reconcileUsage(attemptOutcome.requestId, actualTokens);
+    await groqCoordinator.reconcileUsage(attemptOutcome.requestId, actualTokens);
   }
   const content = json.choices?.[0]?.message?.content?.trim() ?? null;
 
@@ -400,10 +459,18 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
         jsonModeFallback: usedJsonFallback,
       },
     });
-    return { ok: false, content: null, durationMs: providerLatencyMs, error: 'Empty Groq response' };
+    return {
+      ok: false,
+      content: null,
+      durationMs: providerLatencyMs,
+      provider: 'groq',
+      model: env.GROQ_MODEL,
+      errorCategory: 'empty_content',
+      error: 'Empty Groq response',
+    };
   }
 
-  await aiCoordinator.recordSuccess();
+  await groqCoordinator.recordSuccess();
 
   logger.info(
     {
@@ -437,5 +504,13 @@ export async function callGroq(options: GroqCompletionOptions): Promise<GroqComp
     },
   });
 
-  return { ok: true, content, durationMs: providerLatencyMs };
+  return {
+    ok: true,
+    content,
+    durationMs: providerLatencyMs,
+    provider: 'groq',
+    model: env.GROQ_MODEL,
+    httpStatus: res.status,
+    attempts: attempt,
+  };
 }

@@ -3,8 +3,9 @@ import type { ExtraType, WicketType, WsCommentaryEvent } from '@krikbuzz/shared'
 import { env } from '../config/env.js';
 import { db } from '../database/client.js';
 import { balls, commentary } from '../database/schema.js';
-import { callGroq, isGroqConfigured, logAiAudit } from '../services/groq.js';
-import { aiCoordinator } from '../services/ai-coordinator.js';
+import { logAiAudit } from '../services/groq.js';
+import { callAi, isAnyAiProviderConfigured } from '../services/ai.js';
+import { geminiCoordinator, groqCoordinator } from '../services/ai-coordinator.js';
 import { pubsub } from '../services/pubsub.js';
 import { logger } from '../utils/logger.js';
 
@@ -184,8 +185,9 @@ class CommentaryWorker {
     let text = '';
     let source: 'llm' | 'fallback' = 'fallback';
     const importance = classifyCommentaryImportance(task);
+    const aiConfigured = isAnyAiProviderConfigured();
     const shouldAttemptAi =
-      isGroqConfigured() &&
+      aiConfigured &&
       env.AI_COMMENTARY_MODE !== 'off' &&
       importance === 'important';
 
@@ -209,7 +211,7 @@ class CommentaryWorker {
             : undefined,
       });
 
-      const res = await callGroq({
+      const res = await callAi({
         operationType: 'commentary',
         matchId: task.matchId,
         priority: 2,
@@ -235,9 +237,9 @@ class CommentaryWorker {
       text = buildFallbackCommentary(task);
       source = 'fallback';
       this.fallbackCount += 1;
-      if (!isGroqConfigured()) {
+      if (!aiConfigured) {
         await logAiAudit('commentary', 'fallback', 0, true, task.matchId, {
-          reason: 'groq_not_configured',
+          reason: 'ai_not_configured',
           seq: task.seq,
         });
       }
@@ -286,8 +288,8 @@ class CommentaryWorker {
       llmCount: this.llmCount,
       fallbackCount: this.fallbackCount,
       lastError: this.lastError,
-      groqConfigured: isGroqConfigured(),
-      coordinator: aiCoordinator.getDiagnostics(),
+      groqConfigured: isAnyAiProviderConfigured(),
+      coordinator: env.AI_PROVIDER === 'groq' ? groqCoordinator.getDiagnostics() : geminiCoordinator.getDiagnostics(),
     };
   }
 
