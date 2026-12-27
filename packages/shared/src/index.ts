@@ -290,8 +290,35 @@ export const WsFanBadgeAwardedEventSchema = z.object({
   badgeName: z.string(),
 });
 
+export const DataSourceSchema = z.enum(['SIMULATOR', 'REAL_PROVIDER']);
+export type DataSource = z.infer<typeof DataSourceSchema>;
+
+export const WsScoreUpdateEventSchema = z.object({
+  type: z.literal('score_update'),
+  matchId: z.string(),
+  dataSource: z.literal('REAL_PROVIDER'),
+  providerName: z.string(),
+  status: z.string(),
+  innings: z.number().int().min(1).max(4),
+  totalRuns: z.number().int().min(0),
+  wickets: z.number().int().min(0).max(10),
+  overs: z.string(),
+  legalBalls: z.number().int().min(0),
+  currentRunRate: z.number().min(0),
+  target: z.number().int().nullable(),
+  striker: z.string(),
+  nonStriker: z.string(),
+  currentBowler: z.string(),
+  hasBallByBall: z.boolean(),
+  updatedAt: z.string(),
+  attributionText: z.string().nullable().optional(),
+  attributionUrl: z.string().nullable().optional(),
+});
+export type WsScoreUpdateEvent = z.infer<typeof WsScoreUpdateEventSchema>;
+
 export const WsServerEventSchema = z.discriminatedUnion('type', [
   WsBallEventSchema,
+  WsScoreUpdateEventSchema,
   WsCommentaryEventSchema,
   WsChatEventSchema,
   WsLeaderboardEventSchema,

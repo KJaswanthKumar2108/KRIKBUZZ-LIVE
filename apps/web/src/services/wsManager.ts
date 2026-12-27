@@ -73,7 +73,14 @@ class MatchWsManager {
 
     try {
       const data = await apiFetch<{
-        match: { id: string; name: string };
+        match: {
+          id: string;
+          name: string;
+          dataSource?: 'SIMULATOR' | 'REAL_PROVIDER';
+          providerAttribution?: string | null;
+          providerAttributionUrl?: string | null;
+          hasBallByBall?: boolean;
+        };
         scoreboard: {
           innings: number;
           totalRuns: number;
@@ -113,6 +120,10 @@ class MatchWsManager {
       store.hydrateFromServer({
         matchId: data.match.id,
         matchName: data.match.name,
+        dataSource: data.match.dataSource,
+        providerAttribution: data.match.providerAttribution,
+        providerAttributionUrl: data.match.providerAttributionUrl,
+        hasBallByBall: data.match.hasBallByBall,
         lastSeq: data.scoreboard.lastSeq,
         scoreboard: data.scoreboard,
         matchPulse: data.matchPulse ?? null,
@@ -189,6 +200,8 @@ class MatchWsManager {
           }
 
           store.applyBallEvent(event);
+        } else if (event.type === 'score_update') {
+          store.applyScoreUpdate(event);
         } else if (event.type === 'commentary') {
           store.applyCommentaryEvent(event);
         } else if (event.type === 'matchpulse') {

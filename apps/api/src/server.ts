@@ -16,6 +16,7 @@ import { createDiagnosticsRoutes } from './modules/ai/diagnostics.js';
 import { pubsub } from './services/pubsub.js';
 import { diagnoseRedisDns } from './services/redis-dns-diagnostic.js';
 import { demoSimulator } from './simulator/demo-simulator.js';
+import { realMatchSyncService } from './services/cricket-data/sync-service.js';
 import { commentaryWorker } from './workers/commentary.js';
 import { outboxPublisher } from './workers/outbox.js';
 import { MatchWebSocketServer } from './websocket/server.js';
@@ -90,12 +91,14 @@ async function start(): Promise<void> {
 
     outboxPublisher.start();
     await demoSimulator.start();
+    realMatchSyncService.start();
 
     await app.listen({ port: env.PORT, host: env.HOST });
     logger.info({ port: env.PORT, host: env.HOST }, 'Krikbuzz Live API listening');
 
     const shutdown = async (signal: string) => {
       logger.info({ signal }, 'Shutting down Krikbuzz Live API gracefully');
+      realMatchSyncService.stop();
       await demoSimulator.stop();
       outboxPublisher.stop();
       commentaryWorker.stop();

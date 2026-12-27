@@ -7,9 +7,11 @@ import {
   formatOvers,
   type MatchEngineState,
 } from '@krikbuzz/cricket-engine';
+import { env } from '../../config/env.js';
 import { db } from '../../database/client.js';
 import { balls, commentary, inningsSummaries, matches, matchState } from '../../database/schema.js';
 import { requireAdmin } from '../../middleware/auth.js';
+import { realMatchSyncService } from '../../services/cricket-data/sync-service.js';
 import { commitDelivery } from '../../simulator/demo-simulator.js';
 import { fetchCycleBalls, getMatchPulseForMatch } from './pulse-service.js';
 
@@ -34,6 +36,12 @@ export async function matchRoutes(app: FastifyInstance): Promise<void> {
         currentInnings: matches.currentInnings,
         currentOver: matches.currentOver,
         currentLegalBall: matches.currentLegalBall,
+        dataSource: matches.dataSource,
+        providerName: matches.providerName,
+        providerAttribution: matches.providerAttribution,
+        providerAttributionUrl: matches.providerAttributionUrl,
+        hasBallByBall: matches.hasBallByBall,
+        lastSyncedAt: matches.lastSyncedAt,
         updatedAt: matches.updatedAt,
         totalRuns: matchState.totalRuns,
         wickets: matchState.wickets,
@@ -44,12 +52,50 @@ export async function matchRoutes(app: FastifyInstance): Promise<void> {
       .from(matches)
       .leftJoin(matchState, eq(matchState.matchId, matches.id));
 
+    const visibleRows = env.REAL_CRICKET_DATA_ENABLED
+      ? rows
+      : rows.filter((r) => r.dataSource !== 'REAL_PROVIDER');
+
     return {
-      matches: rows.map((r) => ({
+      matches: visibleRows.map((r) => ({
         ...r,
         overs: formatOvers(r.legalBalls ?? 0),
         isDemo: r.id === 'demo',
       })),
+    };
+  });
+
+  app.get('/api/matches/real/discover', async () => {
+    if (!env.REAL_CRICKET_DATA_ENABLED) {
+      return {
+        enabled: false,
+        provider: env.REAL_CRICKET_PROVIDER,
+        matches: [],
+        fixtures: [],
+        health: realMatchSyncService.getStatus(),
+      };
+    }
+
+    const provider = realMatchSyncService.getActiveProvider();
+    let liveMatches: Awaited<ReturnType<typeof provider.getLiveMatches>> = [];
+    let fixtures: Awaited<ReturnType<typeof provider.getFixtures>> = [];
+    try {
+      [liveMatches, fixtures] = await Promise.all([
+        provider.getLiveMatches(),
+        provider.getFixtures(),
+      ]);
+    } catch {
+      // Graceful degradation on provider outage
+    }
+
+    return {
+      enabled: true,
+      provider: provider.name,
+      attributionText: provider.attributionText,
+      attributionUrl: provider.attributionUrl,
+      matches: liveMatches,
+      fixtures,
+      health: realMatchSyncService.getStatus(),
     };
   });
 

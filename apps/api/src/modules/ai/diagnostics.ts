@@ -11,6 +11,7 @@ import { groqProvider } from '../../services/groq.js';
 import { geminiCoordinator, groqCoordinator } from '../../services/ai-coordinator.js';
 import { pubsub } from '../../services/pubsub.js';
 import { demoSimulator } from '../../simulator/demo-simulator.js';
+import { realMatchSyncService } from '../../services/cricket-data/sync-service.js';
 import { commentaryWorker } from '../../workers/commentary.js';
 import { outboxPublisher } from '../../workers/outbox.js';
 
@@ -58,6 +59,7 @@ export function createDiagnosticsRoutes(getWsConnections: () => number) {
         currentSeq: engineSeq,
         lastEventTimestamp: latestBall[0]?.createdAt.toISOString() ?? null,
         simulator: demoSimulator.getStatus(),
+        realCricketData: realMatchSyncService.getStatus(),
         websocket: {
           activeConnections: getWsConnections(),
         },

@@ -30,17 +30,32 @@ export const users = pgTable(
   ]
 );
 
-export const matches = pgTable('matches', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  format: text('format').notNull().default('T20'),
-  status: text('status').notNull().default('live'),
-  currentInnings: integer('current_innings').notNull().default(1),
-  currentOver: integer('current_over').notNull().default(0),
-  currentLegalBall: integer('current_legal_ball').notNull().default(0),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-});
+export const matches = pgTable(
+  'matches',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    format: text('format').notNull().default('T20'),
+    status: text('status').notNull().default('live'),
+    currentInnings: integer('current_innings').notNull().default(1),
+    currentOver: integer('current_over').notNull().default(0),
+    currentLegalBall: integer('current_legal_ball').notNull().default(0),
+    dataSource: text('data_source').notNull().default('SIMULATOR'),
+    providerName: text('provider_name'),
+    providerMatchId: text('provider_match_id'),
+    providerAttribution: text('provider_attribution'),
+    providerAttributionUrl: text('provider_attribution_url'),
+    hasBallByBall: boolean('has_ball_by_ball').notNull().default(false),
+    lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
+    snapshotHash: text('snapshot_hash'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('matches_provider_match_unique_idx').on(table.providerName, table.providerMatchId),
+    index('matches_data_source_idx').on(table.dataSource, table.status),
+  ]
+);
 
 export const matchState = pgTable('match_state', {
   matchId: text('match_id')

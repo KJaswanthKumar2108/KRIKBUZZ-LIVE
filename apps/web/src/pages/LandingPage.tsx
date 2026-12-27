@@ -22,6 +22,12 @@ interface MatchSummary {
   format: string;
   status: string;
   currentInnings: number;
+  dataSource?: 'SIMULATOR' | 'REAL_PROVIDER';
+  providerName?: string | null;
+  providerAttribution?: string | null;
+  providerAttributionUrl?: string | null;
+  hasBallByBall?: boolean;
+  lastSyncedAt?: string | null;
   totalRuns: number | null;
   wickets: number | null;
   overs: string;
@@ -48,8 +54,17 @@ export function LandingPage() {
     wsManager.start('demo');
   };
 
-  const liveMatches = matchesData?.matches.filter((m) => m.status === 'live') ?? [];
-  const completedMatches = matchesData?.matches.filter((m) => m.status === 'completed') ?? [];
+  const allMatches = matchesData?.matches ?? [];
+  const liveMatches = allMatches.filter((m) => m.status === 'live');
+  const upcomingMatches = allMatches.filter((m) => m.status === 'upcoming');
+  const completedMatches = allMatches.filter((m) => m.status === 'completed');
+  const attributedProviders = Array.from(
+    new Map(
+      allMatches
+        .filter((m) => m.dataSource === 'REAL_PROVIDER' && m.providerAttribution && m.providerAttributionUrl)
+        .map((m) => [m.providerAttribution!, m.providerAttributionUrl!])
+    ).entries()
+  );
 
   return (
     <div className="space-y-8 py-2">
@@ -247,40 +262,69 @@ export function LandingPage() {
               Retry
             </button>
           </Panel>
-        ) : liveMatches.length === 0 && completedMatches.length === 0 ? (
+        ) : liveMatches.length === 0 && upcomingMatches.length === 0 && completedMatches.length === 0 ? (
           <EmptyState
             icon={<Activity className="h-5 w-5" />}
             title="No matches available"
             description="No active or completed fixtures returned by the API."
           />
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2">
-            {[...liveMatches, ...completedMatches].map((m) => (
-              <Link key={m.id} to={`/match/${m.id}`} className="group block">
-                <Panel className="p-4 transition group-hover:border-green/50">
-                  <div className="flex items-center justify-between gap-2">
-                    <StatusPill tone={m.status === 'live' ? 'green' : 'neutral'}>
-                      {m.status === 'live' ? 'LIVE' : 'COMPLETED'} • {m.format}
-                    </StatusPill>
-                    <span className="text-xs text-ink-secondary tabular-nums">
-                      Innings {m.currentInnings}
-                    </span>
-                  </div>
-                  <div className="mt-2.5 font-display text-base font-bold text-ink-primary group-hover:text-green">
-                    {m.name}
-                  </div>
-                  <div className="mt-2 flex items-center justify-between text-sm tabular-nums">
-                    <span className="font-display font-extrabold text-ink-primary">
-                      {m.totalRuns ?? 0}/{m.wickets ?? 0}{' '}
-                      <span className="text-xs font-medium text-ink-secondary">({m.overs} ov)</span>
-                    </span>
-                    <span className="text-xs font-semibold text-teal">
-                      CRR {(m.currentRunRate ?? 0).toFixed(2)}
-                    </span>
-                  </div>
-                </Panel>
-              </Link>
-            ))}
+          <div className="space-y-3">
+            <div className="grid gap-4 sm:grid-cols-2">
+              {[...liveMatches, ...upcomingMatches, ...completedMatches].map((m) => (
+                <Link key={m.id} to={`/match/${m.id}`} className="group block">
+                  <Panel className="p-4 transition group-hover:border-green/50">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <StatusPill tone={m.status === 'live' ? 'green' : m.status === 'upcoming' ? 'amber' : 'neutral'}>
+                          {m.status === 'live' ? 'LIVE' : m.status === 'upcoming' ? 'UPCOMING' : 'COMPLETED'} • {m.format}
+                        </StatusPill>
+                        <StatusPill tone={m.dataSource === 'REAL_PROVIDER' ? 'teal' : 'neutral'}>
+                          {m.dataSource === 'REAL_PROVIDER' ? 'REAL MATCH' : 'SIMULATOR DEMO'}
+                        </StatusPill>
+                      </div>
+                      <span className="text-xs text-ink-secondary tabular-nums">
+                        Innings {m.currentInnings}
+                      </span>
+                    </div>
+                    <div className="mt-2.5 font-display text-base font-bold text-ink-primary group-hover:text-green">
+                      {m.name}
+                    </div>
+                    <div className="mt-2 flex items-center justify-between text-sm tabular-nums">
+                      <span className="font-display font-extrabold text-ink-primary">
+                        {m.totalRuns ?? 0}/{m.wickets ?? 0}{' '}
+                        <span className="text-xs font-medium text-ink-secondary">({m.overs} ov)</span>
+                      </span>
+                      <span className="text-xs font-semibold text-teal">
+                        {m.dataSource === 'REAL_PROVIDER' && !m.hasBallByBall
+                          ? 'Score snapshots'
+                          : `CRR ${(m.currentRunRate ?? 0).toFixed(2)}`}
+                      </span>
+                    </div>
+                    {m.dataSource === 'REAL_PROVIDER' && m.lastSyncedAt && (
+                      <div className="mt-2 text-[11px] text-ink-secondary">
+                        Updated {new Date(m.lastSyncedAt).toLocaleTimeString()}
+                      </div>
+                    )}
+                  </Panel>
+                </Link>
+              ))}
+            </div>
+            {attributedProviders.length > 0 && (
+              <div className="flex flex-wrap items-center gap-3 text-xs text-ink-secondary">
+                {attributedProviders.map(([label, href]) => (
+                  <a
+                    key={label}
+                    href={href}
+                    target="_blank"
+                    rel="nofollow noreferrer"
+                    className="font-medium text-teal underline hover:opacity-80"
+                  >
+                    {label}
+                  </a>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </section>

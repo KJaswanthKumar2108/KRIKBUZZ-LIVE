@@ -29,6 +29,13 @@
       "when": 1798036709061,
       "tag": "0003_mighty_jackpot",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798400000000,
+      "tag": "0004_real_cricket_data",
+      "breakpoints": true
     }
   ]
 }

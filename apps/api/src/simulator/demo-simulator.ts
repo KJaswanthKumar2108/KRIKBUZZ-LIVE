@@ -26,6 +26,15 @@ export async function commitDelivery(
   overrideInput?: DeliveryInput
 ): Promise<{ seq: number; event: WsBallEvent; committedAt: string }> {
   const txResult = await db.transaction(async (tx) => {
+    // 0. Enforce SIMULATOR vs REAL_PROVIDER isolation
+    const matchRows = await tx
+      .select({ dataSource: matches.dataSource })
+      .from(matches)
+      .where(eq(matches.id, matchId));
+    if (matchRows[0]?.dataSource === 'REAL_PROVIDER') {
+      throw new Error(`Simulator isolation violation: matchId=${matchId} is owned by REAL_PROVIDER`);
+    }
+
     // 1. Lock match_state row for this match
     const lockedRows = await tx.execute(
       sql`SELECT engine_state FROM match_state WHERE match_id = ${matchId} FOR UPDATE`

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import {
   Activity,
   ArrowUp,
@@ -18,7 +18,16 @@ import { EmptyState, Panel, SkeletonBlock, StatusPill, getBallChipStyle } from '
 import { MatchPulsePanel } from '../components/MatchPulsePanel';
 
 interface DetailedMatchResponse {
-  match: { id: string; name: string; status: string; isDemo: boolean };
+  match: {
+    id: string;
+    name: string;
+    status: string;
+    isDemo: boolean;
+    dataSource?: 'SIMULATOR' | 'REAL_PROVIDER';
+    providerAttribution?: string | null;
+    providerAttributionUrl?: string | null;
+    hasBallByBall?: boolean;
+  };
   engineState: {
     currentInnings: 1 | 2;
     innings1: {
@@ -53,8 +62,14 @@ interface DetailedMatchResponse {
 }
 
 export function LiveMatchPage() {
+  const { id } = useParams<{ id?: string }>();
+  const activeMatchId = id?.trim() || 'demo';
   const scoreboard = useMatchStore((s) => s.scoreboard);
   const matchName = useMatchStore((s) => s.matchName);
+  const dataSource = useMatchStore((s) => s.dataSource);
+  const providerAttribution = useMatchStore((s) => s.providerAttribution);
+  const providerAttributionUrl = useMatchStore((s) => s.providerAttributionUrl);
+  const hasBallByBall = useMatchStore((s) => s.hasBallByBall);
   const recentBalls = useMatchStore((s) => s.recentBalls);
   const lastAppliedSeq = useMatchStore((s) => s.lastAppliedSeq);
   const lastSyncAt = useMatchStore((s) => s.lastSyncAt);
@@ -63,9 +78,13 @@ export function LiveMatchPage() {
   const feedTopRef = useRef<HTMLDivElement | null>(null);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
 
+  useEffect(() => {
+    wsManager.start(activeMatchId);
+  }, [activeMatchId]);
+
   const { data: detail, refetch } = useQuery({
-    queryKey: ['match-detail', 'demo'],
-    queryFn: () => apiFetch<DetailedMatchResponse>('/api/matches/demo'),
+    queryKey: ['match-detail', activeMatchId],
+    queryFn: () => apiFetch<DetailedMatchResponse>(`/api/matches/${activeMatchId}`),
     staleTime: 4000,
   });
 
@@ -149,7 +168,13 @@ export function LiveMatchPage() {
       <Panel className="overflow-hidden border-t-2 border-t-green">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-edge bg-pitch px-5 py-3">
           <div className="flex flex-wrap items-center gap-2.5">
-            <StatusPill tone="green">DEMO T20</StatusPill>
+            <StatusPill tone={dataSource === 'REAL_PROVIDER' ? 'teal' : 'green'}>
+              {dataSource === 'REAL_PROVIDER'
+                ? hasBallByBall
+                  ? 'LIVE • BALL-BY-BALL'
+                  : 'LIVE • SCORE SNAPSHOTS'
+                : 'DEMO T20'}
+            </StatusPill>
             <div className="flex items-center gap-1.5 text-xs font-bold text-ink-primary">
               <span>MUM</span>
               <span className="text-ink-secondary">vs</span>
@@ -168,6 +193,16 @@ export function LiveMatchPage() {
               <span className="hidden sm:inline">
                 • Synced {new Date(lastSyncAt).toLocaleTimeString()}
               </span>
+            )}
+            {dataSource === 'REAL_PROVIDER' && providerAttribution && providerAttributionUrl && (
+              <a
+                href={providerAttributionUrl}
+                target="_blank"
+                rel="nofollow noreferrer"
+                className="font-semibold text-teal underline hover:opacity-80"
+              >
+                {providerAttribution}
+              </a>
             )}
           </div>
         </div>

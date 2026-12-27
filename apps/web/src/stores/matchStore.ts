@@ -1,9 +1,11 @@
 import { create } from 'zustand';
 import type {
   ConnectionState,
+  DataSource,
   MatchPulseSnapshot,
   WsBallEvent,
   WsCommentaryEvent,
+  WsScoreUpdateEvent,
 } from '@krikbuzz/shared';
 import {
   loadMatchSnapshot,
@@ -34,6 +36,10 @@ export interface ScoreboardView {
 interface MatchStoreState {
   matchId: string;
   matchName: string;
+  dataSource: DataSource;
+  providerAttribution: string | null;
+  providerAttributionUrl: string | null;
+  hasBallByBall: boolean;
   connectionState: ConnectionState;
   lastAppliedSeq: number;
   lastSyncAt: string | null;
@@ -51,12 +57,17 @@ interface MatchStoreState {
   hydrateFromServer: (data: {
     matchId: string;
     matchName: string;
+    dataSource?: DataSource;
+    providerAttribution?: string | null;
+    providerAttributionUrl?: string | null;
+    hasBallByBall?: boolean;
     lastSeq: number;
     scoreboard: ScoreboardView;
     recentBalls: CachedBall[];
     matchPulse?: MatchPulseSnapshot | null;
   }) => void;
   applyBallEvent: (event: WsBallEvent) => void;
+  applyScoreUpdate: (event: WsScoreUpdateEvent) => void;
   applyCommentaryEvent: (event: WsCommentaryEvent) => void;
   applyMatchPulse: (pulse: MatchPulseSnapshot) => void;
   bumpChatTick: () => void;
@@ -84,6 +95,10 @@ function persistSnapshot(state: MatchStoreState) {
 export const useMatchStore = create<MatchStoreState>((set, get) => ({
   matchId: 'demo',
   matchName: 'Mumbai Mavericks vs Bengaluru Blasters (Demo T20)',
+  dataSource: 'SIMULATOR',
+  providerAttribution: null,
+  providerAttributionUrl: null,
+  hasBallByBall: true,
   connectionState: navigator.onLine ? 'RECONNECTING' : 'OFFLINE',
   lastAppliedSeq: 0,
   lastSyncAt: null,
@@ -121,11 +136,25 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
     return cached.lastAppliedSeq;
   },
 
-  hydrateFromServer: ({ matchId, matchName, lastSeq, scoreboard, recentBalls, matchPulse }) => {
+  hydrateFromServer: ({
+    matchId,
+    matchName,
+    dataSource,
+    providerAttribution,
+    providerAttributionUrl,
+    hasBallByBall,
+    lastSeq,
+    scoreboard,
+    recentBalls,
+    matchPulse,
+  }) => {
     const currentSeq = get().lastAppliedSeq;
-    if (lastSeq < currentSeq) return; // Guard against stale HTTP response overwriting newer WS state
+    const isSameMatch = get().matchId === matchId;
+    if (isSameMatch && lastSeq < currentSeq) return; // Guard against stale HTTP response overwriting newer WS state
 
-    const existingBySeq = new Map(get().recentBalls.map((b) => [b.seq, b]));
+    const existingBySeq = isSameMatch
+      ? new Map(get().recentBalls.map((b) => [b.seq, b]))
+      : new Map<number, CachedBall>();
     for (const ball of recentBalls) {
       const prev = existingBySeq.get(ball.seq);
       existingBySeq.set(ball.seq, {
@@ -149,6 +178,10 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
     set({
       matchId,
       matchName,
+      dataSource: dataSource ?? 'SIMULATOR',
+      providerAttribution: providerAttribution ?? null,
+      providerAttributionUrl: providerAttributionUrl ?? null,
+      hasBallByBall: hasBallByBall ?? (dataSource !== 'REAL_PROVIDER'),
       lastAppliedSeq: lastSeq,
       lastSyncAt: now,
       isStaleOffline: false,
@@ -157,6 +190,38 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
       recentBalls: merged,
     });
     persistSnapshot(get());
+  },
+
+  applyScoreUpdate: (event) => {
+    const state = get();
+    if (event.matchId !== state.matchId) return;
+    const prevSb = state.scoreboard;
+    set({
+      dataSource: 'REAL_PROVIDER',
+      providerAttribution: event.attributionText ?? state.providerAttribution,
+      providerAttributionUrl: event.attributionUrl ?? state.providerAttributionUrl,
+      hasBallByBall: event.hasBallByBall,
+      lastSyncAt: event.updatedAt,
+      isStaleOffline: false,
+      scoreboard: {
+        innings: event.innings,
+        totalRuns: event.totalRuns,
+        wickets: event.wickets,
+        legalBalls: event.legalBalls,
+        overs: event.overs,
+        currentRunRate: event.currentRunRate,
+        target: event.target,
+        striker: event.striker,
+        nonStriker: event.nonStriker,
+        currentBowler: event.currentBowler,
+        partnership: prevSb?.partnership ?? {
+          runs: 0,
+          balls: 0,
+          batter1: event.striker,
+          batter2: event.nonStriker,
+        },
+      },
+    });
   },
 
   applyBallEvent: (event) => {
