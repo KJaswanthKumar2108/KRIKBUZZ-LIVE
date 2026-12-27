@@ -116,40 +116,32 @@ export async function callGroq(options: GroqCompletionOptions): Promise<AiComple
         : 2);
 
   const maxTokens = options.maxTokens ?? 160;
-  const deadlineMs = Date.now() + (options.timeoutMs ?? 8000);
+  const deadlineMs = Date.now() + Math.max(1000, options.timeoutMs ?? 8000);
+  const initialEstimatedTokens = estimateRequestTokens(
+    options.systemPrompt,
+    options.userPrompt,
+    maxTokens,
+    env.AI_TOKEN_SAFETY_MULTIPLIER
+  );
 
-  const runSingleProviderAttempt = async (
-    useJsonMode: boolean,
-    attemptNum: number,
-    sysPrompt: string
-  ): Promise<{
-    res?: Response;
-    durationMs: number;
-    skippedByCoordinator?: boolean;
-    skipError?: string;
-    requestId?: string;
-    estimatedTokens: number;
-    rpmRemaining?: number;
-    tpmRemaining?: number;
-    enforcementMode?: 'redis_distributed' | 'local_fallback';
-    threwErr?: unknown;
-  }> => {
-    const estimatedTokens = estimateRequestTokens(
-      sysPrompt,
-      options.userPrompt,
-      maxTokens,
-      env.AI_TOKEN_SAFETY_MULTIPLIER
-    );
-    const outcome = await groqCoordinator.execute(
-      {
-        priority,
-        operationType: options.operationType,
-        matchId: options.matchId,
-        dedupeKey: attemptNum === 1 ? options.dedupeKey : undefined,
-        estimatedTokens,
-      },
-      async (ctx) => {
-        const execStart = Date.now();
+  const outcome = await groqCoordinator.execute(
+    {
+      priority,
+      operationType: options.operationType,
+      matchId: options.matchId,
+      dedupeKey: options.dedupeKey,
+      estimatedTokens: initialEstimatedTokens,
+    },
+    async (ctx) => {
+      const overallStart = Date.now();
+      let attempt = 0;
+      let usedJsonFallback = false;
+      let useJsonMode = Boolean(options.jsonMode);
+      let sysPrompt = options.systemPrompt;
+      let lastRes: Response | undefined;
+      let lastErr: unknown;
+
+      const sendOnce = async (): Promise<{ res?: Response; err?: unknown }> => {
         const remainingMs = Math.max(500, deadlineMs - Date.now());
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), remainingMs);
@@ -174,7 +166,7 @@ export async function callGroq(options: GroqCompletionOptions): Promise<AiComple
             matchId: options.matchId ?? null,
             model: env.GROQ_MODEL,
             jsonMode: useJsonMode,
-            attempt: attemptNum,
+            attempt,
             estimatedTokens: ctx.estimatedTokens,
             rpmRemaining: ctx.rpmRemaining,
             enforcementMode: ctx.enforcementMode,
@@ -192,119 +184,112 @@ export async function callGroq(options: GroqCompletionOptions): Promise<AiComple
             body: JSON.stringify(body),
             signal: controller.signal,
           });
-          return {
-            res,
-            durationMs: Date.now() - execStart,
-            requestId: ctx.requestId,
-            estimatedTokens: ctx.estimatedTokens,
-            rpmRemaining: ctx.rpmRemaining,
-            tpmRemaining: ctx.tpmRemaining,
-            enforcementMode: ctx.enforcementMode,
-          };
+          return { res };
         } catch (err) {
-          return {
-            threwErr: err,
-            durationMs: Date.now() - execStart,
-            requestId: ctx.requestId,
-            estimatedTokens: ctx.estimatedTokens,
-            rpmRemaining: ctx.rpmRemaining,
-            tpmRemaining: ctx.tpmRemaining,
-            enforcementMode: ctx.enforcementMode,
-          };
+          return { err };
         } finally {
           clearTimeout(timer);
         }
-      }
-    );
+      };
 
-    if (!outcome.executed || !outcome.result) {
+      while (attempt < 2) {
+        attempt += 1;
+        const single = await sendOnce();
+        if (single.err) {
+          lastErr = single.err;
+          lastRes = undefined;
+          break;
+        }
+
+        const res = single.res!;
+        lastRes = res;
+        lastErr = undefined;
+
+        if (res.ok) {
+          break;
+        }
+
+        if (res.status === 400 && useJsonMode && attempt === 1) {
+          usedJsonFallback = true;
+          useJsonMode = false;
+          sysPrompt = `${options.systemPrompt}\n\nReturn ONLY a single valid JSON object with no markdown fences or extra text.`;
+          logger.warn(
+            {
+              priority,
+              operationType: options.operationType,
+              matchId: options.matchId ?? null,
+              model: env.GROQ_MODEL,
+              httpStatus: 400,
+              attempt: attempt + 1,
+            },
+            'Groq HTTP 400 in jsonMode; retrying with prompt-enforced JSON'
+          );
+          continue;
+        }
+
+        const isRetryableTransient =
+          (res.status === 429 && priority === 1) || res.status >= 500;
+        if (attempt === 1 && isRetryableTransient) {
+          const retryAfterHeader = res.headers.get('retry-after');
+          const retryAfterSec = retryAfterHeader ? Number(retryAfterHeader) : 0;
+          const retryAfterMs =
+            Number.isFinite(retryAfterSec) && retryAfterSec > 0
+              ? Math.round(retryAfterSec * 1000)
+              : 0;
+          const backoffMs = retryAfterMs > 0 ? retryAfterMs : 600;
+          const timeLeft = deadlineMs - Date.now();
+          if (timeLeft - backoffMs >= 1000) {
+            logger.warn(
+              {
+                priority,
+                operationType: options.operationType,
+                matchId: options.matchId ?? null,
+                model: env.GROQ_MODEL,
+                httpStatus: res.status,
+                backoffMs,
+                attempt: attempt + 1,
+              },
+              'Groq transient error; retrying once'
+            );
+            await new Promise((r) => setTimeout(r, backoffMs));
+            continue;
+          }
+        }
+
+        break;
+      }
+
       return {
-        durationMs: outcome.queueWaitMs,
-        skippedByCoordinator: true,
-        skipError: `Skipped by AI coordinator: ${outcome.skippedReason ?? 'unavailable'}`,
-        estimatedTokens,
-        rpmRemaining: outcome.rpmRemaining,
-        tpmRemaining: outcome.tpmRemaining,
-        enforcementMode: outcome.enforcementMode,
+        res: lastRes,
+        threwErr: lastErr,
+        attempt,
+        usedJsonFallback,
+        durationMs: Date.now() - overallStart,
+        requestId: ctx.requestId,
+        estimatedTokens: ctx.estimatedTokens,
+        rpmRemaining: ctx.rpmRemaining,
+        tpmRemaining: ctx.tpmRemaining,
+        enforcementMode: ctx.enforcementMode,
       };
     }
-
-    return outcome.result;
-  };
-
-  let attempt = 1;
-  let usedJsonFallback = false;
-  let attemptOutcome = await runSingleProviderAttempt(
-    Boolean(options.jsonMode),
-    attempt,
-    options.systemPrompt
   );
 
-  if (attemptOutcome.skippedByCoordinator) {
+  if (!outcome.executed || !outcome.result) {
     return {
       ok: false,
       content: null,
-      durationMs: attemptOutcome.durationMs,
+      durationMs: outcome.queueWaitMs,
       provider: 'groq',
       model: env.GROQ_MODEL,
       errorCategory: 'coordinator_skipped',
-      error: attemptOutcome.skipError,
+      error: `Skipped by AI coordinator: ${outcome.skippedReason ?? 'unavailable'}`,
       skippedByCoordinator: true,
     };
   }
 
-  if (attemptOutcome.res?.status === 400 && options.jsonMode) {
-    usedJsonFallback = true;
-    attempt += 1;
-    logger.warn(
-      {
-        priority,
-        operationType: options.operationType,
-        matchId: options.matchId ?? null,
-        model: env.GROQ_MODEL,
-        httpStatus: 400,
-        attempt,
-      },
-      'Groq HTTP 400 in jsonMode; retrying with prompt-enforced JSON'
-    );
-    const fallbackPrompt = `${options.systemPrompt}\n\nReturn ONLY a single valid JSON object with no markdown fences or extra text.`;
-    const nextOutcome = await runSingleProviderAttempt(false, attempt, fallbackPrompt);
-    if (!nextOutcome.skippedByCoordinator) {
-      attemptOutcome = nextOutcome;
-    }
-  } else if (
-    attemptOutcome.res &&
-    ((attemptOutcome.res.status === 429 && priority === 1) || attemptOutcome.res.status >= 500) &&
-    deadlineMs - Date.now() > 1200
-  ) {
-    const retryAfterSec = Number(attemptOutcome.res.headers.get('retry-after') ?? '0');
-    const backoffMs =
-      Number.isFinite(retryAfterSec) && retryAfterSec > 0
-        ? Math.min(1500, Math.round(retryAfterSec * 1000))
-        : 600;
-    attempt += 1;
-    logger.warn(
-      {
-        priority,
-        operationType: options.operationType,
-        matchId: options.matchId ?? null,
-        model: env.GROQ_MODEL,
-        httpStatus: attemptOutcome.res.status,
-        backoffMs,
-        attempt,
-      },
-      'Groq transient error; retrying once'
-    );
-    await new Promise((r) => setTimeout(r, backoffMs));
-    const nextOutcome = await runSingleProviderAttempt(
-      Boolean(options.jsonMode),
-      attempt,
-      options.systemPrompt
-    );
-    if (!nextOutcome.skippedByCoordinator) {
-      attemptOutcome = nextOutcome;
-    }
-  }
+  const attemptOutcome = outcome.result;
+  const attempt = attemptOutcome.attempt;
+  const usedJsonFallback = attemptOutcome.usedJsonFallback;
 
   if (attemptOutcome.threwErr) {
     const err = attemptOutcome.threwErr;

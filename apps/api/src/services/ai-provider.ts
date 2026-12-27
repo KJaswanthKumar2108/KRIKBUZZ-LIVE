@@ -91,6 +91,21 @@ export async function executeWithProviderFallback(
       return primaryRes;
     }
 
+    const priority = resolvePriority(options);
+    if (options.operationType === 'commentary' && priority >= 2) {
+      logger.info(
+        {
+          primaryProvider: primary.name,
+          priority,
+          errorCategory: primaryRes.errorCategory ?? 'unknown',
+          operationType: options.operationType,
+          matchId: options.matchId ?? null,
+        },
+        'Background commentary unavailable on primary provider; skipping secondary fallback to preserve P1 quota'
+      );
+      return primaryRes;
+    }
+
     if (fallback && fallback.name !== primary.name && fallback.isConfigured()) {
       logger.warn(
         {

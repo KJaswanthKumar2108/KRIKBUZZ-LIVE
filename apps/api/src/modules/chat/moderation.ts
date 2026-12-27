@@ -83,7 +83,7 @@ export async function moderateChatMessage(
     userPrompt: JSON.stringify({ message: text }),
     temperature: 0,
     maxTokens: 90,
-    timeoutMs: 4000,
+    timeoutMs: 7000,
     jsonMode: true,
   });
 

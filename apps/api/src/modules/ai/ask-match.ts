@@ -294,7 +294,7 @@ export async function answerMatchQuestion(
       userPrompt: JSON.stringify({ question, facts }),
       temperature: 0.2,
       maxTokens: 110,
-      timeoutMs: 4500,
+      timeoutMs: 10000,
     });
 
     if (res.ok && res.content) {

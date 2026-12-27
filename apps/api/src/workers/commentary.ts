@@ -220,7 +220,7 @@ class CommentaryWorker {
         userPrompt,
         temperature: 0.6,
         maxTokens: 70,
-        timeoutMs: 4500,
+        timeoutMs: 8000,
       });
 
       if (res.ok && res.content) {
